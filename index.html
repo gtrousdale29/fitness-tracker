@@ -1,0 +1,2267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
+  <title>FitTrack</title>
+  <link rel="manifest" href="/manifest.json" />
+  <meta name="theme-color" content="#0a0a0a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="FitTrack" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js'));
+    }
+  </script>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            bg: '#0a0a0a',
+            surface: '#141414',
+            card: '#1c1c1c',
+            border: '#2a2a2a',
+            accent: '#22c55e',
+            'accent-dim': '#16a34a',
+            'accent-muted': '#14532d',
+            muted: '#6b7280',
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    body { background: #0a0a0a; color: #f5f5f5; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    ::-webkit-scrollbar { width: 4px; } ::-webkit-scrollbar-track { background: #141414; } ::-webkit-scrollbar-thumb { background: #2a2a2a; border-radius: 2px; }
+    input[type=range] { accent-color: #22c55e; }
+    .ring-track { fill: none; stroke: #2a2a2a; }
+    .ring-fill { fill: none; stroke-linecap: round; transition: stroke-dashoffset 0.5s ease; }
+    .slide-up { animation: slideUp 0.2s ease; }
+    @keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    .fade-in { animation: fadeIn 0.15s ease; }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .bottom-safe { padding-bottom: env(safe-area-inset-bottom, 0px); }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect, useRef, useCallback, useMemo } = React;
+
+// ─── FOOD DATABASE ──────────────────────────────────────────────────────────
+// All cal/p/c/f values are PER 100g. srvG = grams in a common serving.
+const FOODS = [
+  // ── Poultry ──
+  { id:1,   name:"Chicken Breast, cooked",          cat:"Meat",      cal:165, p:31.0, c:0,    f:3.6,  srv:"1 breast",      srvG:172 },
+  { id:2,   name:"Chicken Thigh, cooked",           cat:"Meat",      cal:209, p:26.2, c:0,    f:11.3, srv:"1 thigh",       srvG:116 },
+  { id:3,   name:"Chicken Breast, raw",             cat:"Meat",      cal:120, p:22.5, c:0,    f:2.6,  srv:"100g",          srvG:100 },
+  { id:4,   name:"Ground Turkey 93/7, cooked",      cat:"Meat",      cal:176, p:23.6, c:0,    f:8.5,  srv:"100g",          srvG:100 },
+  { id:159, name:"Ground Turkey 99/1, cooked",      cat:"Meat",      cal:149, p:29.4, c:0,    f:2.4,  srv:"100g",          srvG:100 },
+  { id:5,   name:"Turkey Breast, deli",             cat:"Meat",      cal:107, p:17.0, c:1.3,  f:3.6,  srv:"4 slices",      srvG:56  },
+  // ── Beef & Pork ──
+  { id:6,   name:"Ground Beef 80/20, cooked",       cat:"Meat",      cal:254, p:26.1, c:0,    f:17.1, srv:"100g",          srvG:100 },
+  { id:7,   name:"Ground Beef 93/7, cooked",        cat:"Meat",      cal:172, p:27.8, c:0,    f:6.3,  srv:"100g",          srvG:100 },
+  { id:8,   name:"Sirloin Steak, cooked",           cat:"Meat",      cal:207, p:30.3, c:0,    f:9.0,  srv:"6 oz",          srvG:170 },
+  { id:9,   name:"Ribeye Steak, cooked",            cat:"Meat",      cal:291, p:27.2, c:0,    f:19.7, srv:"6 oz",          srvG:170 },
+  { id:10,  name:"Pork Tenderloin, cooked",         cat:"Meat",      cal:143, p:26.2, c:0,    f:3.5,  srv:"100g",          srvG:100 },
+  { id:11,  name:"Pork Chop, cooked",               cat:"Meat",      cal:231, p:25.3, c:0,    f:14.0, srv:"1 chop",        srvG:137 },
+  { id:12,  name:"Bacon, cooked",                   cat:"Meat",      cal:541, p:37.0, c:1.4,  f:42.0, srv:"3 strips",      srvG:19  },
+  { id:13,  name:"Ham, deli sliced",                cat:"Meat",      cal:107, p:16.6, c:1.5,  f:3.8,  srv:"4 slices",      srvG:56  },
+  // ── Fish & Seafood ──
+  { id:14,  name:"Salmon, Atlantic, cooked",        cat:"Fish",      cal:208, p:28.4, c:0,    f:10.1, srv:"6 oz fillet",   srvG:170 },
+  { id:15,  name:"Tilapia, cooked",                 cat:"Fish",      cal:128, p:26.2, c:0,    f:2.7,  srv:"1 fillet",      srvG:170 },
+  { id:16,  name:"Tuna, yellowfin, cooked",         cat:"Fish",      cal:139, p:30.0, c:0,    f:1.2,  srv:"100g",          srvG:100 },
+  { id:17,  name:"Tuna, canned in water",           cat:"Fish",      cal:116, p:25.5, c:0,    f:1.0,  srv:"1 can drained", srvG:142 },
+  { id:18,  name:"Shrimp, cooked",                  cat:"Fish",      cal:99,  p:20.9, c:0.9,  f:1.1,  srv:"100g",          srvG:100 },
+  { id:19,  name:"Cod, cooked",                     cat:"Fish",      cal:105, p:22.8, c:0,    f:0.9,  srv:"1 fillet",      srvG:180 },
+  { id:20,  name:"Mahi-mahi, cooked",               cat:"Fish",      cal:109, p:23.7, c:0,    f:0.9,  srv:"100g",          srvG:100 },
+  { id:21,  name:"Sardines, canned in oil",         cat:"Fish",      cal:208, p:24.6, c:0,    f:11.5, srv:"1 can",         srvG:92  },
+  { id:22,  name:"Scallops, cooked",                cat:"Fish",      cal:111, p:20.5, c:5.4,  f:0.8,  srv:"100g",          srvG:100 },
+  // ── Eggs & Dairy ──
+  { id:23,  name:"Egg, whole large",                cat:"Dairy",     cal:155, p:12.6, c:0.7,  f:10.6, srv:"1 large egg",   srvG:50  },
+  { id:24,  name:"Egg Whites",                      cat:"Dairy",     cal:52,  p:10.9, c:0.7,  f:0.2,  srv:"½ cup",         srvG:122 },
+  { id:25,  name:"Greek Yogurt, plain 0%",          cat:"Dairy",     cal:57,  p:10.0, c:3.6,  f:0.1,  srv:"1 cup",         srvG:245 },
+  { id:26,  name:"Greek Yogurt, plain 2%",          cat:"Dairy",     cal:73,  p:9.9,  c:5.0,  f:1.9,  srv:"1 cup",         srvG:245 },
+  { id:27,  name:"Greek Yogurt, plain whole milk",  cat:"Dairy",     cal:97,  p:9.0,  c:3.5,  f:5.0,  srv:"1 cup",         srvG:245 },
+  { id:28,  name:"Cottage Cheese, 1%",              cat:"Dairy",     cal:72,  p:12.4, c:2.7,  f:1.0,  srv:"½ cup",         srvG:113 },
+  { id:29,  name:"Cottage Cheese, 2%",              cat:"Dairy",     cal:84,  p:11.1, c:3.4,  f:2.3,  srv:"½ cup",         srvG:113 },
+  { id:30,  name:"Whole Milk",                      cat:"Dairy",     cal:61,  p:3.2,  c:4.8,  f:3.3,  srv:"1 cup",         srvG:244 },
+  { id:31,  name:"2% Milk",                         cat:"Dairy",     cal:50,  p:3.3,  c:4.9,  f:2.0,  srv:"1 cup",         srvG:244 },
+  { id:32,  name:"Skim Milk",                       cat:"Dairy",     cal:34,  p:3.4,  c:5.0,  f:0.1,  srv:"1 cup",         srvG:244 },
+  { id:33,  name:"Cheddar Cheese",                  cat:"Dairy",     cal:403, p:24.9, c:1.3,  f:33.1, srv:"1 oz slice",    srvG:28  },
+  { id:34,  name:"Mozzarella, part skim",           cat:"Dairy",     cal:254, p:24.5, c:2.8,  f:15.9, srv:"1 oz",          srvG:28  },
+  { id:35,  name:"Parmesan, grated",                cat:"Dairy",     cal:431, p:38.5, c:4.1,  f:28.6, srv:"1 tbsp",        srvG:5   },
+  { id:36,  name:"Swiss Cheese",                    cat:"Dairy",     cal:380, p:26.9, c:5.4,  f:27.8, srv:"1 oz slice",    srvG:28  },
+  { id:37,  name:"Cream Cheese",                    cat:"Dairy",     cal:342, p:5.9,  c:4.1,  f:33.8, srv:"2 tbsp",        srvG:29  },
+  { id:38,  name:"Butter",                          cat:"Dairy",     cal:717, p:0.9,  c:0.1,  f:81.1, srv:"1 tbsp",        srvG:14  },
+  { id:39,  name:"Heavy Cream",                     cat:"Dairy",     cal:340, p:2.8,  c:2.7,  f:36.1, srv:"1 tbsp",        srvG:15  },
+  { id:40,  name:"Sour Cream",                      cat:"Dairy",     cal:198, p:2.4,  c:4.6,  f:19.4, srv:"2 tbsp",        srvG:28  },
+  // ── Protein Supplements ──
+  { id:41,  name:"Whey Protein Isolate",            cat:"Supplements",cal:370,p:90.0, c:5.0,  f:1.0,  srv:"1 scoop",       srvG:30  },
+  { id:42,  name:"Whey Protein Concentrate",        cat:"Supplements",cal:380,p:80.0, c:8.0,  f:5.0,  srv:"1 scoop",       srvG:30  },
+  { id:43,  name:"Casein Protein",                  cat:"Supplements",cal:360,p:80.0, c:6.0,  f:2.0,  srv:"1 scoop",       srvG:34  },
+  { id:44,  name:"Creatine Monohydrate",            cat:"Supplements",cal:0,  p:0,    c:0,    f:0,    srv:"1 tsp",         srvG:5   },
+  // ── Grains & Bread ──
+  { id:45,  name:"White Rice, cooked",              cat:"Grains",    cal:130, p:2.7,  c:28.2, f:0.3,  srv:"1 cup",         srvG:186 },
+  { id:46,  name:"Brown Rice, cooked",              cat:"Grains",    cal:112, p:2.3,  c:23.5, f:0.9,  srv:"1 cup",         srvG:202 },
+  { id:47,  name:"Jasmine Rice, cooked",            cat:"Grains",    cal:129, p:2.6,  c:28.0, f:0.2,  srv:"1 cup",         srvG:186 },
+  { id:48,  name:"Oats, rolled dry",                cat:"Grains",    cal:389, p:16.9, c:66.3, f:6.9,  srv:"½ cup dry",     srvG:40  },
+  { id:49,  name:"Oatmeal, cooked plain",           cat:"Grains",    cal:71,  p:2.5,  c:12.0, f:1.5,  srv:"1 cup cooked",  srvG:234 },
+  { id:50,  name:"Pasta, white cooked",             cat:"Grains",    cal:131, p:5.0,  c:25.1, f:1.1,  srv:"1 cup",         srvG:140 },
+  { id:51,  name:"Pasta, whole wheat cooked",       cat:"Grains",    cal:124, p:5.3,  c:26.5, f:0.5,  srv:"1 cup",         srvG:140 },
+  { id:52,  name:"Bread, white",                    cat:"Grains",    cal:265, p:9.0,  c:49.2, f:3.2,  srv:"1 slice",       srvG:30  },
+  { id:53,  name:"Bread, whole wheat",              cat:"Grains",    cal:247, p:13.2, c:41.3, f:4.2,  srv:"1 slice",       srvG:35  },
+  { id:54,  name:"Bagel, plain",                    cat:"Grains",    cal:257, p:9.8,  c:49.9, f:1.6,  srv:"1 medium",      srvG:105 },
+  { id:55,  name:"Tortilla, flour 10-inch",         cat:"Grains",    cal:303, p:7.9,  c:50.4, f:7.3,  srv:"1 tortilla",    srvG:45  },
+  { id:56,  name:"Tortilla, corn 6-inch",           cat:"Grains",    cal:218, p:5.7,  c:45.9, f:2.5,  srv:"1 tortilla",    srvG:28  },
+  { id:57,  name:"Quinoa, cooked",                  cat:"Grains",    cal:120, p:4.4,  c:21.3, f:1.9,  srv:"1 cup",         srvG:185 },
+  { id:58,  name:"Sweet Potato, baked",             cat:"Grains",    cal:90,  p:2.0,  c:20.7, f:0.1,  srv:"1 medium",      srvG:130 },
+  { id:59,  name:"White Potato, baked",             cat:"Grains",    cal:93,  p:2.5,  c:21.1, f:0.1,  srv:"1 medium",      srvG:173 },
+  { id:60,  name:"Granola, plain",                  cat:"Grains",    cal:471, p:10.6, c:64.2, f:20.3, srv:"½ cup",         srvG:58  },
+  { id:61,  name:"Corn Flakes",                     cat:"Grains",    cal:357, p:7.0,  c:83.6, f:0.4,  srv:"1 cup",         srvG:28  },
+  { id:62,  name:"Instant Oats, plain packet",      cat:"Grains",    cal:379, p:13.5, c:67.7, f:6.5,  srv:"1 packet",      srvG:28  },
+  { id:63,  name:"Sourdough Bread",                 cat:"Grains",    cal:274, p:9.1,  c:52.7, f:2.5,  srv:"1 slice",       srvG:40  },
+  // ── Vegetables ──
+  { id:64,  name:"Broccoli, raw",                   cat:"Vegetables",cal:34,  p:2.8,  c:6.6,  f:0.4,  srv:"1 cup chopped", srvG:91  },
+  { id:65,  name:"Broccoli, cooked",                cat:"Vegetables",cal:35,  p:2.4,  c:7.2,  f:0.4,  srv:"1 cup",         srvG:156 },
+  { id:66,  name:"Spinach, raw",                    cat:"Vegetables",cal:23,  p:2.9,  c:3.6,  f:0.4,  srv:"2 cups",        srvG:60  },
+  { id:67,  name:"Kale, raw",                       cat:"Vegetables",cal:49,  p:4.3,  c:8.8,  f:0.9,  srv:"1 cup chopped", srvG:67  },
+  { id:68,  name:"Mixed Greens",                    cat:"Vegetables",cal:20,  p:2.0,  c:3.1,  f:0.3,  srv:"2 cups",        srvG:60  },
+  { id:69,  name:"Romaine Lettuce",                 cat:"Vegetables",cal:17,  p:1.2,  c:3.3,  f:0.3,  srv:"2 cups shredded",srvG:85 },
+  { id:70,  name:"Bell Pepper, red",                cat:"Vegetables",cal:31,  p:1.0,  c:6.0,  f:0.3,  srv:"1 medium",      srvG:119 },
+  { id:71,  name:"Bell Pepper, green",              cat:"Vegetables",cal:20,  p:0.9,  c:4.6,  f:0.2,  srv:"1 medium",      srvG:119 },
+  { id:72,  name:"Cucumber",                        cat:"Vegetables",cal:16,  p:0.7,  c:3.6,  f:0.1,  srv:"½ cup sliced",  srvG:52  },
+  { id:73,  name:"Tomato, raw",                     cat:"Vegetables",cal:18,  p:0.9,  c:3.9,  f:0.2,  srv:"1 medium",      srvG:123 },
+  { id:74,  name:"Cherry Tomatoes",                 cat:"Vegetables",cal:18,  p:0.9,  c:3.9,  f:0.2,  srv:"1 cup",         srvG:149 },
+  { id:75,  name:"Carrots, raw",                    cat:"Vegetables",cal:41,  p:0.9,  c:9.6,  f:0.2,  srv:"1 medium",      srvG:61  },
+  { id:76,  name:"Celery",                          cat:"Vegetables",cal:16,  p:0.7,  c:3.0,  f:0.2,  srv:"1 stalk",       srvG:40  },
+  { id:77,  name:"Onion, raw",                      cat:"Vegetables",cal:40,  p:1.1,  c:9.3,  f:0.1,  srv:"½ cup chopped", srvG:80  },
+  { id:78,  name:"Garlic",                          cat:"Vegetables",cal:149, p:6.4,  c:33.1, f:0.5,  srv:"1 clove",       srvG:3   },
+  { id:79,  name:"Asparagus",                       cat:"Vegetables",cal:20,  p:2.2,  c:3.9,  f:0.1,  srv:"5 spears",      srvG:93  },
+  { id:80,  name:"Zucchini, cooked",                cat:"Vegetables",cal:17,  p:1.1,  c:3.5,  f:0.2,  srv:"1 cup",         srvG:180 },
+  { id:81,  name:"Cauliflower, raw",                cat:"Vegetables",cal:25,  p:1.9,  c:5.0,  f:0.3,  srv:"1 cup",         srvG:107 },
+  { id:82,  name:"Brussels Sprouts, cooked",        cat:"Vegetables",cal:36,  p:2.9,  c:7.1,  f:0.5,  srv:"1 cup",         srvG:156 },
+  { id:83,  name:"Green Beans, cooked",             cat:"Vegetables",cal:35,  p:1.9,  c:7.9,  f:0.1,  srv:"1 cup",         srvG:125 },
+  { id:84,  name:"Corn, cooked",                    cat:"Vegetables",cal:96,  p:3.4,  c:20.6, f:1.5,  srv:"1 ear",         srvG:103 },
+  { id:85,  name:"Peas, cooked",                    cat:"Vegetables",cal:84,  p:5.4,  c:15.6, f:0.2,  srv:"½ cup",         srvG:80  },
+  { id:86,  name:"Mushrooms, raw",                  cat:"Vegetables",cal:22,  p:3.1,  c:3.3,  f:0.3,  srv:"1 cup",         srvG:96  },
+  { id:87,  name:"Edamame, shelled",                cat:"Vegetables",cal:121, p:11.9, c:8.9,  f:5.2,  srv:"½ cup",         srvG:75  },
+  // ── Fruits ──
+  { id:88,  name:"Banana",                          cat:"Fruits",    cal:89,  p:1.1,  c:22.8, f:0.3,  srv:"1 medium",      srvG:118 },
+  { id:89,  name:"Apple",                           cat:"Fruits",    cal:52,  p:0.3,  c:13.8, f:0.2,  srv:"1 medium",      srvG:182 },
+  { id:90,  name:"Orange",                          cat:"Fruits",    cal:47,  p:0.9,  c:11.8, f:0.1,  srv:"1 medium",      srvG:131 },
+  { id:91,  name:"Blueberries",                     cat:"Fruits",    cal:57,  p:0.7,  c:14.5, f:0.3,  srv:"1 cup",         srvG:148 },
+  { id:92,  name:"Strawberries",                    cat:"Fruits",    cal:32,  p:0.7,  c:7.7,  f:0.3,  srv:"1 cup",         srvG:152 },
+  { id:93,  name:"Raspberries",                     cat:"Fruits",    cal:52,  p:1.2,  c:11.9, f:0.7,  srv:"1 cup",         srvG:123 },
+  { id:94,  name:"Grapes",                          cat:"Fruits",    cal:69,  p:0.7,  c:18.1, f:0.2,  srv:"1 cup",         srvG:151 },
+  { id:95,  name:"Mango",                           cat:"Fruits",    cal:60,  p:0.8,  c:15.0, f:0.4,  srv:"1 cup diced",   srvG:165 },
+  { id:96,  name:"Pineapple",                       cat:"Fruits",    cal:50,  p:0.5,  c:13.1, f:0.1,  srv:"1 cup diced",   srvG:165 },
+  { id:97,  name:"Watermelon",                      cat:"Fruits",    cal:30,  p:0.6,  c:7.6,  f:0.2,  srv:"1 cup diced",   srvG:152 },
+  { id:98,  name:"Avocado",                         cat:"Fruits",    cal:160, p:2.0,  c:8.5,  f:14.7, srv:"½ avocado",     srvG:100 },
+  { id:99,  name:"Grapefruit",                      cat:"Fruits",    cal:42,  p:0.8,  c:10.7, f:0.1,  srv:"½ fruit",       srvG:123 },
+  { id:100, name:"Peach",                           cat:"Fruits",    cal:39,  p:0.9,  c:9.5,  f:0.3,  srv:"1 medium",      srvG:150 },
+  { id:101, name:"Pear",                            cat:"Fruits",    cal:57,  p:0.4,  c:15.2, f:0.1,  srv:"1 medium",      srvG:178 },
+  { id:102, name:"Kiwi",                            cat:"Fruits",    cal:61,  p:1.1,  c:14.7, f:0.5,  srv:"1 medium",      srvG:76  },
+  { id:103, name:"Cherries",                        cat:"Fruits",    cal:63,  p:1.1,  c:16.0, f:0.2,  srv:"1 cup",         srvG:154 },
+  { id:104, name:"Pomegranate Seeds",               cat:"Fruits",    cal:83,  p:1.7,  c:18.7, f:1.2,  srv:"½ cup",         srvG:87  },
+  { id:105, name:"Dates, medjool",                  cat:"Fruits",    cal:277, p:1.8,  c:75.0, f:0.2,  srv:"2 dates",       srvG:48  },
+  { id:106, name:"Raisins",                         cat:"Fruits",    cal:299, p:3.1,  c:79.2, f:0.5,  srv:"¼ cup",         srvG:36  },
+  // ── Legumes ──
+  { id:107, name:"Black Beans, cooked",             cat:"Legumes",   cal:132, p:8.9,  c:23.7, f:0.5,  srv:"½ cup",         srvG:86  },
+  { id:108, name:"Kidney Beans, cooked",            cat:"Legumes",   cal:127, p:8.7,  c:22.8, f:0.5,  srv:"½ cup",         srvG:89  },
+  { id:109, name:"Chickpeas, cooked",               cat:"Legumes",   cal:164, p:8.9,  c:27.4, f:2.6,  srv:"½ cup",         srvG:82  },
+  { id:110, name:"Lentils, cooked",                 cat:"Legumes",   cal:116, p:9.0,  c:20.1, f:0.4,  srv:"½ cup",         srvG:99  },
+  { id:111, name:"Pinto Beans, cooked",             cat:"Legumes",   cal:143, p:9.0,  c:26.8, f:0.6,  srv:"½ cup",         srvG:86  },
+  { id:112, name:"Tofu, firm",                      cat:"Legumes",   cal:76,  p:8.1,  c:1.9,  f:4.2,  srv:"½ cup diced",   srvG:126 },
+  { id:113, name:"Tempeh",                          cat:"Legumes",   cal:193, p:19.9, c:11.4, f:10.8, srv:"100g",          srvG:100 },
+  // ── Nuts & Seeds ──
+  { id:114, name:"Almonds, raw",                    cat:"Nuts",      cal:579, p:21.2, c:21.6, f:49.9, srv:"1 oz (~23 nuts)",srvG:28 },
+  { id:115, name:"Walnuts",                         cat:"Nuts",      cal:654, p:15.2, c:13.7, f:65.2, srv:"1 oz (~14 halves)",srvG:28},
+  { id:116, name:"Cashews, roasted",                cat:"Nuts",      cal:553, p:15.3, c:32.7, f:43.9, srv:"1 oz",          srvG:28  },
+  { id:117, name:"Pistachios, dry roasted",         cat:"Nuts",      cal:560, p:20.2, c:27.2, f:45.3, srv:"1 oz",          srvG:28  },
+  { id:118, name:"Peanuts, dry roasted",            cat:"Nuts",      cal:585, p:23.7, c:21.5, f:49.7, srv:"1 oz",          srvG:28  },
+  { id:119, name:"Macadamia Nuts",                  cat:"Nuts",      cal:718, p:7.9,  c:13.8, f:75.8, srv:"1 oz",          srvG:28  },
+  { id:120, name:"Peanut Butter, smooth",           cat:"Nuts",      cal:588, p:25.1, c:19.6, f:50.4, srv:"2 tbsp",        srvG:32  },
+  { id:121, name:"Almond Butter",                   cat:"Nuts",      cal:614, p:21.1, c:18.8, f:55.5, srv:"2 tbsp",        srvG:32  },
+  { id:122, name:"Chia Seeds",                      cat:"Nuts",      cal:486, p:16.5, c:42.1, f:30.7, srv:"1 tbsp",        srvG:12  },
+  { id:123, name:"Flaxseeds, ground",               cat:"Nuts",      cal:534, p:18.3, c:28.9, f:42.2, srv:"1 tbsp",        srvG:7   },
+  { id:124, name:"Sunflower Seeds",                 cat:"Nuts",      cal:584, p:20.8, c:20.0, f:51.5, srv:"¼ cup",         srvG:35  },
+  { id:125, name:"Hemp Seeds",                      cat:"Nuts",      cal:553, p:31.6, c:8.7,  f:48.7, srv:"3 tbsp",        srvG:30  },
+  // ── Oils & Fats ──
+  { id:126, name:"Olive Oil",                       cat:"Fats",      cal:884, p:0,    c:0,    f:100,  srv:"1 tbsp",        srvG:14  },
+  { id:127, name:"Coconut Oil",                     cat:"Fats",      cal:862, p:0,    c:0,    f:100,  srv:"1 tbsp",        srvG:14  },
+  { id:128, name:"Avocado Oil",                     cat:"Fats",      cal:884, p:0,    c:0,    f:100,  srv:"1 tbsp",        srvG:14  },
+  { id:129, name:"Canola Oil",                      cat:"Fats",      cal:884, p:0,    c:0,    f:100,  srv:"1 tbsp",        srvG:14  },
+  // ── Beverages ──
+  { id:130, name:"Whole Milk",                      cat:"Drinks",    cal:61,  p:3.2,  c:4.8,  f:3.3,  srv:"1 cup",         srvG:244 },
+  { id:131, name:"Orange Juice",                    cat:"Drinks",    cal:45,  p:0.7,  c:10.4, f:0.2,  srv:"1 cup",         srvG:248 },
+  { id:132, name:"Apple Juice",                     cat:"Drinks",    cal:46,  p:0.1,  c:11.3, f:0.1,  srv:"1 cup",         srvG:248 },
+  { id:133, name:"Coffee, black",                   cat:"Drinks",    cal:1,   p:0.3,  c:0,    f:0,    srv:"1 cup",         srvG:237 },
+  { id:134, name:"Gatorade, Thirst Quencher",       cat:"Drinks",    cal:21,  p:0,    c:5.7,  f:0,    srv:"20 oz bottle",  srvG:591 },
+  { id:135, name:"Coconut Water",                   cat:"Drinks",    cal:19,  p:0.7,  c:3.7,  f:0.2,  srv:"1 cup",         srvG:240 },
+  { id:136, name:"Almond Milk, unsweetened",        cat:"Drinks",    cal:15,  p:0.6,  c:0.6,  f:1.2,  srv:"1 cup",         srvG:244 },
+  { id:137, name:"Oat Milk, unsweetened",           cat:"Drinks",    cal:47,  p:1.3,  c:7.5,  f:1.5,  srv:"1 cup",         srvG:244 },
+  // ── Snacks & Sweets ──
+  { id:138, name:"Protein Bar, Quest 190cal",       cat:"Snacks",    cal:317, p:35.0, c:35.0, f:11.7, srv:"1 bar",         srvG:60  },
+  { id:139, name:"Granola Bar, Nature Valley",      cat:"Snacks",    cal:471, p:9.5,  c:65.9, f:19.1, srv:"1 bar",         srvG:42  },
+  { id:140, name:"Rice Cakes, plain",               cat:"Snacks",    cal:387, p:8.2,  c:81.5, f:2.8,  srv:"2 cakes",       srvG:18  },
+  { id:141, name:"Dark Chocolate, 70-85%",          cat:"Snacks",    cal:598, p:7.8,  c:45.9, f:42.6, srv:"1 oz",          srvG:28  },
+  { id:142, name:"Milk Chocolate",                  cat:"Snacks",    cal:535, p:7.7,  c:59.4, f:29.7, srv:"1 oz",          srvG:28  },
+  { id:143, name:"Tortilla Chips",                  cat:"Snacks",    cal:489, p:7.1,  c:63.3, f:23.4, srv:"1 oz (~13 chips)",srvG:28 },
+  { id:144, name:"Potato Chips",                    cat:"Snacks",    cal:536, p:7.0,  c:52.9, f:34.6, srv:"1 oz",          srvG:28  },
+  { id:145, name:"Popcorn, air-popped",             cat:"Snacks",    cal:387, p:12.9, c:77.8, f:4.5,  srv:"3 cups",        srvG:24  },
+  { id:146, name:"Hummus",                          cat:"Snacks",    cal:166, p:7.9,  c:14.3, f:9.6,  srv:"2 tbsp",        srvG:30  },
+  { id:147, name:"String Cheese",                   cat:"Snacks",    cal:286, p:25.0, c:3.6,  f:18.9, srv:"1 stick",       srvG:28  },
+  { id:148, name:"Beef Jerky",                      cat:"Snacks",    cal:410, p:33.2, c:32.8, f:25.5, srv:"1 oz",          srvG:28  },
+  { id:149, name:"Greek Yogurt Covered Pretzels",   cat:"Snacks",    cal:430, p:10.0, c:71.4, f:13.1, srv:"¼ cup",         srvG:35  },
+  // ── Condiments & Sauces ──
+  { id:150, name:"Ketchup",                         cat:"Condiments",cal:100, p:1.7,  c:27.5, f:0.1,  srv:"1 tbsp",        srvG:17  },
+  { id:151, name:"Mustard, yellow",                 cat:"Condiments",cal:60,  p:3.7,  c:5.8,  f:3.3,  srv:"1 tbsp",        srvG:5   },
+  { id:152, name:"Mayonnaise",                      cat:"Condiments",cal:680, p:1.0,  c:0.6,  f:74.9, srv:"1 tbsp",        srvG:14  },
+  { id:153, name:"Ranch Dressing",                  cat:"Condiments",cal:475, p:1.5,  c:8.2,  f:49.8, srv:"2 tbsp",        srvG:30  },
+  { id:154, name:"Soy Sauce",                       cat:"Condiments",cal:53,  p:8.1,  c:4.9,  f:0.6,  srv:"1 tbsp",        srvG:16  },
+  { id:155, name:"Hot Sauce (Tabasco)",             cat:"Condiments",cal:12,  p:0.5,  c:1.0,  f:0.8,  srv:"1 tsp",         srvG:5   },
+  { id:156, name:"Salsa",                           cat:"Condiments",cal:36,  p:1.7,  c:7.4,  f:0.4,  srv:"2 tbsp",        srvG:32  },
+  { id:157, name:"Guacamole",                       cat:"Condiments",cal:155, p:2.0,  c:8.7,  f:13.3, srv:"2 tbsp",        srvG:32  },
+  { id:158, name:"BBQ Sauce",                       cat:"Condiments",cal:172, p:1.5,  c:40.8, f:0.8,  srv:"2 tbsp",        srvG:36  },
+  // ── Chick-fil-A (official nutrition data, per 100g) ──
+  // Entrees
+  { id:200, name:"CFA: Chicken Sandwich",              cat:"CFA", cal:240, p:15.8, c:22.4, f:9.3,  srv:"1 sandwich",   srvG:183 },
+  { id:201, name:"CFA: Spicy Chicken Sandwich",        cat:"CFA", cal:245, p:14.9, c:23.9, f:10.1, srv:"1 sandwich",   srvG:188 },
+  { id:202, name:"CFA: Grilled Chicken Sandwich",      cat:"CFA", cal:155, p:13.6, c:19.9, f:2.9,  srv:"1 sandwich",   srvG:206 },
+  { id:203, name:"CFA: Deluxe Sandwich",               cat:"CFA", cal:193, p:12.9, c:18.5, f:7.3,  srv:"1 sandwich",   srvG:233 },
+  { id:204, name:"CFA: Nuggets 8ct",                   cat:"CFA", cal:221, p:23.9, c:9.7,  f:9.7,  srv:"8 count",      srvG:113 },
+  { id:205, name:"CFA: Nuggets 12ct",                  cat:"CFA", cal:224, p:23.5, c:9.4,  f:10.0, srv:"12 count",     srvG:170 },
+  { id:206, name:"CFA: Grilled Nuggets 8ct",           cat:"CFA", cal:137, p:26.3, c:1.1,  f:3.2,  srv:"8 count",      srvG:95  },
+  { id:207, name:"CFA: Grilled Nuggets 12ct",          cat:"CFA", cal:141, p:26.8, c:1.4,  f:3.2,  srv:"12 count",     srvG:142 },
+  { id:208, name:"CFA: Chick-n-Strips 4ct",            cat:"CFA", cal:227, p:21.5, c:12.2, f:10.5, srv:"4 strips",     srvG:181 },
+  { id:209, name:"CFA: Cool Wrap",                     cat:"CFA", cal:152, p:18.2, c:12.6, f:5.6,  srv:"1 wrap",       srvG:231 },
+  // Breakfast
+  { id:210, name:"CFA: Chick-n-Minis",                 cat:"CFA", cal:284, p:15.0, c:32.3, f:10.2, srv:"4 count",      srvG:127 },
+  { id:211, name:"CFA: Egg White Grill",               cat:"CFA", cal:169, p:15.1, c:17.4, f:4.7,  srv:"1 sandwich",   srvG:172 },
+  { id:212, name:"CFA: Chicken Biscuit",               cat:"CFA", cal:301, p:12.4, c:29.4, f:15.0, srv:"1 biscuit",    srvG:153 },
+  { id:213, name:"CFA: Bacon Egg Cheese Biscuit",      cat:"CFA", cal:290, p:10.3, c:26.2, f:15.9, srv:"1 biscuit",    srvG:145 },
+  { id:214, name:"CFA: Hash Browns",                   cat:"CFA", cal:351, p:3.9,  c:29.9, f:23.4, srv:"1 order",      srvG:77  },
+  { id:215, name:"CFA: Grilled Breakfast Filet",       cat:"CFA", cal:120, p:26.0, c:0,    f:2.0,  srv:"1 filet",      srvG:50  },
+  // Sides
+  { id:216, name:"CFA: Waffle Fries, Medium",          cat:"CFA", cal:336, p:4.0,  c:36.0, f:19.2, srv:"medium",       srvG:125 },
+  { id:217, name:"CFA: Waffle Fries, Large",           cat:"CFA", cal:335, p:3.9,  c:36.3, f:19.6, srv:"large",        srvG:179 },
+  { id:218, name:"CFA: Mac & Cheese",                  cat:"CFA", cal:199, p:8.8,  c:12.5, f:12.5, srv:"small cup",    srvG:136 },
+  { id:219, name:"CFA: Chicken Noodle Soup",           cat:"CFA", cal:62,  p:3.9,  c:9.0,  f:1.5,  srv:"cup",          srvG:233 },
+  { id:220, name:"CFA: Kale Crunch Side",              cat:"CFA", cal:197, p:4.9,  c:13.1, f:14.8, srv:"1 order",      srvG:61  },
+  { id:221, name:"CFA: Fruit Cup",                     cat:"CFA", cal:50,  p:0.8,  c:12.6, f:0,    srv:"medium cup",   srvG:119 },
+  // Salads (includes dressing as served)
+  { id:222, name:"CFA: Market Salad w/ Grilled Nuggets",   cat:"CFA", cal:172, p:9.7,  c:12.4, f:9.7,  srv:"1 salad", srvG:331 },
+  { id:223, name:"CFA: Kale Caesar w/ Grilled Nuggets",    cat:"CFA", cal:158, p:14.4, c:7.4,  f:8.1,  srv:"1 salad", srvG:298 },
+  { id:224, name:"CFA: Cobb Salad w/ Grilled Nuggets",     cat:"CFA", cal:185, p:10.4, c:6.1,  f:13.2, srv:"1 salad", srvG:394 },
+  // Sauces
+  { id:225, name:"CFA: Sauce (Original)",              cat:"CFA", cal:500, p:0,    c:25.0, f:46.4, srv:"1 packet",     srvG:28  },
+  { id:226, name:"CFA: Polynesian Sauce",              cat:"CFA", cal:393, p:0,    c:50.0, f:21.4, srv:"1 packet",     srvG:28  },
+  { id:227, name:"CFA: Honey Mustard Sauce",           cat:"CFA", cal:179, p:0,    c:42.9, f:0,    srv:"1 packet",     srvG:28  },
+  { id:228, name:"CFA: Barbecue Sauce",                cat:"CFA", cal:161, p:0,    c:39.3, f:0,    srv:"1 packet",     srvG:28  },
+  { id:229, name:"CFA: Zesty Buffalo Sauce",           cat:"CFA", cal:119, p:0,    c:4.8,  f:11.9, srv:"1 packet",     srvG:21  },
+  // Treats & Drinks
+  { id:230, name:"CFA: Chocolate Chunk Cookie",        cat:"CFA", cal:474, p:6.4,  c:62.8, f:21.8, srv:"1 cookie",     srvG:78  },
+  { id:231, name:"CFA: Chocolate Fudge Brownie",       cat:"CFA", cal:447, p:4.7,  c:56.5, f:24.7, srv:"1 brownie",    srvG:85  },
+  { id:232, name:"CFA: Icedream Cone",                 cat:"CFA", cal:133, p:3.0,  c:23.7, f:3.0,  srv:"1 cone",       srvG:135 },
+  { id:233, name:"CFA: Vanilla Milkshake",             cat:"CFA", cal:142, p:3.2,  c:20.0, f:5.6,  srv:"1 shake",      srvG:409 },
+  { id:234, name:"CFA: Frosted Lemonade",              cat:"CFA", cal:86,  p:1.6,  c:17.0, f:1.6,  srv:"1 serving",    srvG:383 },
+  { id:235, name:"CFA: Lemonade",                      cat:"CFA", cal:54,  p:0,    c:14.1, f:0,    srv:"medium",       srvG:410 },
+  { id:236, name:"CFA: Frosted Coffee",                cat:"CFA", cal:65,  p:1.6,  c:11.2, f:1.6,  srv:"medium",       srvG:383 },
+  { id:237, name:"CFA: Chocolate Milkshake",           cat:"CFA", cal:148, p:3.0,  c:22.6, f:5.5,  srv:"medium",       srvG:399 },
+];
+
+// ─── EXERCISE DATABASE ───────────────────────────────────────────────────────
+const EXERCISES = [
+  { name: "Bench Press",            muscle: "Chest",     type: "Barbell" },
+  { name: "Incline Bench Press",    muscle: "Chest",     type: "Barbell" },
+  { name: "Dumbbell Flyes",         muscle: "Chest",     type: "Dumbbell" },
+  { name: "Cable Crossover",        muscle: "Chest",     type: "Cable" },
+  { name: "Push-ups",               muscle: "Chest",     type: "Bodyweight" },
+  { name: "Squat",                  muscle: "Legs",      type: "Barbell" },
+  { name: "Leg Press",              muscle: "Legs",      type: "Machine" },
+  { name: "Romanian Deadlift",      muscle: "Legs",      type: "Barbell" },
+  { name: "Leg Curl",               muscle: "Legs",      type: "Machine" },
+  { name: "Leg Extension",          muscle: "Legs",      type: "Machine" },
+  { name: "Lunges",                 muscle: "Legs",      type: "Dumbbell" },
+  { name: "Bulgarian Split Squat",  muscle: "Legs",      type: "Dumbbell" },
+  { name: "Calf Raises",            muscle: "Legs",      type: "Bodyweight" },
+  { name: "Deadlift",               muscle: "Back",      type: "Barbell" },
+  { name: "Barbell Row",            muscle: "Back",      type: "Barbell" },
+  { name: "Pull-ups",               muscle: "Back",      type: "Bodyweight" },
+  { name: "Lat Pulldown",           muscle: "Back",      type: "Cable" },
+  { name: "Seated Cable Row",       muscle: "Back",      type: "Cable" },
+  { name: "Dumbbell Row",           muscle: "Back",      type: "Dumbbell" },
+  { name: "T-Bar Row",              muscle: "Back",      type: "Barbell" },
+  { name: "Overhead Press",         muscle: "Shoulders", type: "Barbell" },
+  { name: "Dumbbell Shoulder Press",muscle: "Shoulders", type: "Dumbbell" },
+  { name: "Lateral Raises",         muscle: "Shoulders", type: "Dumbbell" },
+  { name: "Front Raises",           muscle: "Shoulders", type: "Dumbbell" },
+  { name: "Face Pulls",             muscle: "Shoulders", type: "Cable" },
+  { name: "Reverse Flyes",          muscle: "Shoulders", type: "Dumbbell" },
+  { name: "Barbell Curl",           muscle: "Biceps",    type: "Barbell" },
+  { name: "Dumbbell Curl",          muscle: "Biceps",    type: "Dumbbell" },
+  { name: "Hammer Curl",            muscle: "Biceps",    type: "Dumbbell" },
+  { name: "Preacher Curl",          muscle: "Biceps",    type: "Barbell" },
+  { name: "Tricep Pushdown",        muscle: "Triceps",   type: "Cable" },
+  { name: "Skull Crushers",         muscle: "Triceps",   type: "Barbell" },
+  { name: "Overhead Tricep Ext.",   muscle: "Triceps",   type: "Dumbbell" },
+  { name: "Tricep Dips",            muscle: "Triceps",   type: "Bodyweight" },
+  { name: "Plank",                  muscle: "Core",      type: "Bodyweight" },
+  { name: "Crunches",               muscle: "Core",      type: "Bodyweight" },
+  { name: "Hanging Leg Raises",     muscle: "Core",      type: "Bodyweight" },
+  { name: "Russian Twists",         muscle: "Core",      type: "Bodyweight" },
+  { name: "Ab Wheel Rollout",       muscle: "Core",      type: "Bodyweight" },
+  { name: "Running",                muscle: "Cardio",    type: "Cardio" },
+  { name: "Cycling",                muscle: "Cardio",    type: "Cardio" },
+  { name: "Jump Rope",              muscle: "Cardio",    type: "Cardio" },
+  { name: "Rowing Machine",         muscle: "Cardio",    type: "Cardio" },
+  { name: "Stairmaster",            muscle: "Cardio",    type: "Cardio" },
+  { name: "Hip Thrust",             muscle: "Glutes",    type: "Barbell" },
+  { name: "Glute Kickback",         muscle: "Glutes",    type: "Cable" },
+];
+
+// ─── HELPERS ─────────────────────────────────────────────────────────────────
+const uid = () => Math.random().toString(36).slice(2, 9);
+const today = () => new Date().toISOString().slice(0, 10);
+const fmtDate = (d) => {
+  const dt = new Date(d + "T12:00:00");
+  return dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+};
+const addDays = (d, n) => {
+  const dt = new Date(d + "T12:00:00");
+  dt.setDate(dt.getDate() + n);
+  return dt.toISOString().slice(0, 10);
+};
+const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
+const pct = (cur, max) => max > 0 ? clamp(Math.round(cur / max * 100), 0, 100) : 0;
+const round1 = (n) => Math.round(n * 10) / 10;
+
+// ─── PERSISTENT STORE ────────────────────────────────────────────────────────
+const DEFAULTS = {
+  goals: { calories: 2000, protein: 150, carbs: 200, fat: 65 },
+  foodLog: [],        // [ { id, date, meal, name, cal, p, c, f, grams, srv } ]
+  workouts: [],       // [ { id, date, name, exercises: [{ id, name, sets: [{ id, reps, weight, unit }] }] } ]
+  settings: { apiKey: "", unit: "lbs" },
+  customFoods: [],    // [ { id, name, cal, p, c, f, srv, srvG, isCustom } ] — per 100g
+  recipes: [],        // [ { id, name, servings, ingredients: [{ id, foodId, foodName, grams }], cal, p, c, f } ] — per serving
+  muscleGoals: {},    // { "Chest": "strength"|"hypertrophy"|"endurance", ... } — default "hypertrophy"
+  templates: [],     // [ { id, name, exercises: [{ name, muscle, type, defaultSets, defaultReps, defaultWeight }] } ]
+};
+
+function loadStore() {
+  try {
+    const raw = localStorage.getItem("fittrack_v1");
+    if (raw) return { ...DEFAULTS, ...JSON.parse(raw) };
+  } catch {}
+  return { ...DEFAULTS };
+}
+function saveStore(s) {
+  localStorage.setItem("fittrack_v1", JSON.stringify(s));
+}
+
+// ─── MACRO RING ───────────────────────────────────────────────────────────────
+function MacroRing({ label, current, max, color, unit = "g" }) {
+  const r = 28, circ = 2 * Math.PI * r;
+  const p = pct(current, max);
+  const offset = circ - (circ * p / 100);
+  const over = current > max;
+  return (
+    <div className="flex flex-col items-center gap-1">
+      <svg width="72" height="72" viewBox="0 0 72 72">
+        <circle className="ring-track" cx="36" cy="36" r={r} strokeWidth="6" />
+        <circle
+          className="ring-fill"
+          cx="36" cy="36" r={r}
+          strokeWidth="6"
+          stroke={over ? "#ef4444" : color}
+          strokeDasharray={circ}
+          strokeDashoffset={offset}
+          transform="rotate(-90 36 36)"
+        />
+      </svg>
+      <div className="text-center -mt-14 mb-2 pointer-events-none select-none">
+        <div className="text-sm font-bold" style={{ color: over ? "#ef4444" : color }}>{Math.round(current)}</div>
+        <div className="text-xs text-gray-500">/{max}{unit}</div>
+      </div>
+      <div className="text-xs text-gray-400 font-medium">{label}</div>
+    </div>
+  );
+}
+
+// ─── PROGRESS BAR ────────────────────────────────────────────────────────────
+function Bar({ current, max, color = "#22c55e", height = "h-2" }) {
+  const p = pct(current, max);
+  const over = current > max;
+  return (
+    <div className={`w-full bg-border rounded-full ${height} overflow-hidden`}>
+      <div
+        className="rounded-full transition-all duration-500"
+        style={{ width: `${Math.min(p, 100)}%`, height: "100%", background: over ? "#ef4444" : color }}
+      />
+    </div>
+  );
+}
+
+// ─── MODAL WRAPPER ───────────────────────────────────────────────────────────
+function Modal({ onClose, children, title }) {
+  useEffect(() => {
+    const fn = (e) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", fn);
+    return () => document.removeEventListener("keydown", fn);
+  }, []);
+  return (
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center fade-in" onClick={onClose}>
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
+      <div
+        className="relative w-full sm:max-w-lg bg-card rounded-t-2xl sm:rounded-2xl border border-border slide-up max-h-[90vh] flex flex-col"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 pt-4 pb-2 border-b border-border flex-shrink-0">
+          <h2 className="font-semibold text-white">{title}</h2>
+          <button onClick={onClose} className="text-muted hover:text-white transition-colors text-xl leading-none">✕</button>
+        </div>
+        <div className="overflow-y-auto flex-1 pb-safe">
+          {children}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── CREATE CUSTOM FOOD MODAL ────────────────────────────────────────────────
+function CreateCustomFoodModal({ onSave, onClose }) {
+  const [name, setName] = useState("");
+  const [srv, setSrv] = useState("1 serving");
+  const [srvG, setSrvG] = useState("100");
+  const [cal, setCal] = useState("");
+  const [p, setP] = useState("");
+  const [c, setC] = useState("");
+  const [f, setF] = useState("");
+
+  const g = parseFloat(srvG) || 100;
+  const valid = name.trim() && g > 0 && cal !== "";
+
+  const handleSave = () => {
+    if (!valid) return;
+    const factor = 100 / g;
+    onSave({
+      id: uid(), name: name.trim(), cat: "Custom",
+      cal: round1(parseFloat(cal) * factor),
+      p:   round1(parseFloat(p || 0) * factor),
+      c:   round1(parseFloat(c || 0) * factor),
+      f:   round1(parseFloat(f || 0) * factor),
+      srv: srv.trim() || "1 serving", srvG: g, isCustom: true,
+    });
+    onClose();
+  };
+
+  const NField = ({ label, value, onChange, ph }) => (
+    <div>
+      <div className="text-xs text-muted mb-1">{label}</div>
+      <input type="number" min="0" step="0.1"
+        className="w-full bg-surface border border-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent"
+        placeholder={ph} value={value} onChange={e => onChange(e.target.value)} />
+    </div>
+  );
+
+  return (
+    <Modal title="Create Custom Food" onClose={onClose}>
+      <div className="p-4 flex flex-col gap-3">
+        <div>
+          <div className="text-xs text-muted mb-1">Food name</div>
+          <input autoFocus
+            className="w-full bg-surface border border-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent"
+            placeholder="e.g. Homemade protein bar" value={name} onChange={e => setName(e.target.value)} />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <div className="text-xs text-muted mb-1">Serving description</div>
+            <input className="w-full bg-surface border border-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent"
+              placeholder="e.g. 1 bar" value={srv} onChange={e => setSrv(e.target.value)} />
+          </div>
+          <div>
+            <div className="text-xs text-muted mb-1">Grams per serving</div>
+            <input type="number" min="1" step="1"
+              className="w-full bg-surface border border-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent"
+              placeholder="100" value={srvG} onChange={e => setSrvG(e.target.value)} />
+          </div>
+        </div>
+        <div className="text-xs text-muted font-medium">Nutrition per serving ({srvG || "?"}g)</div>
+        <div className="grid grid-cols-2 gap-3">
+          <NField label="Calories" value={cal} onChange={setCal} ph="e.g. 250" />
+          <NField label="Protein (g)" value={p} onChange={setP} ph="e.g. 20" />
+          <NField label="Carbs (g)" value={c} onChange={setC} ph="e.g. 30" />
+          <NField label="Fat (g)" value={f} onChange={setF} ph="e.g. 8" />
+        </div>
+        <button onClick={handleSave} disabled={!valid}
+          className="w-full bg-accent hover:bg-accent-dim text-black font-semibold rounded-xl py-3 transition-colors disabled:opacity-40 disabled:cursor-not-allowed mt-1">
+          Save Custom Food
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+// ─── CREATE RECIPE MODAL ─────────────────────────────────────────────────────
+function CreateRecipeModal({ allFoods, onSave, onClose }) {
+  const [name, setName] = useState("");
+  const [servings, setServings] = useState("1");
+  const [ingredients, setIngredients] = useState([]);
+  const [q, setQ] = useState("");
+  const [showSearch, setShowSearch] = useState(false);
+
+  const filtered = useMemo(() => {
+    if (!q.trim()) return allFoods.slice(0, 20);
+    const lq = q.toLowerCase();
+    return allFoods.filter(f => f.name.toLowerCase().includes(lq)).slice(0, 30);
+  }, [q, allFoods]);
+
+  const addIngredient = (food) => {
+    setIngredients(prev => [...prev, { id: uid(), foodId: food.id, foodName: food.name, grams: food.srvG || 100, food }]);
+    setQ(""); setShowSearch(false);
+  };
+  const updateGrams = (id, val) => setIngredients(prev => prev.map(i => i.id === id ? { ...i, grams: Math.max(1, parseInt(val) || 1) } : i));
+  const removeIngredient = (id) => setIngredients(prev => prev.filter(i => i.id !== id));
+
+  const totals = ingredients.reduce((acc, ing) => {
+    const factor = ing.grams / 100;
+    return { cal: acc.cal + ing.food.cal * factor, p: acc.p + ing.food.p * factor, c: acc.c + ing.food.c * factor, f: acc.f + ing.food.f * factor };
+  }, { cal: 0, p: 0, c: 0, f: 0 });
+
+  const svgs = Math.max(1, parseInt(servings) || 1);
+  const perServing = { cal: round1(totals.cal / svgs), p: round1(totals.p / svgs), c: round1(totals.c / svgs), f: round1(totals.f / svgs) };
+  const valid = name.trim() && ingredients.length > 0;
+
+  const handleSave = () => {
+    if (!valid) return;
+    onSave({
+      id: uid(), name: name.trim(), servings: svgs,
+      ingredients: ingredients.map(i => ({ id: i.id, foodId: i.foodId, foodName: i.foodName, grams: i.grams })),
+      ...perServing,
+    });
+    onClose();
+  };
+
+  return (
+    <Modal title="Create Recipe" onClose={onClose}>
+      <div className="p-4 flex flex-col gap-3">
+        <div className="grid grid-cols-3 gap-3">
+          <div className="col-span-2">
+            <div className="text-xs text-muted mb-1">Recipe name</div>
+            <input autoFocus
+              className="w-full bg-surface border border-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent"
+              placeholder="e.g. Chicken & Rice Bowl" value={name} onChange={e => setName(e.target.value)} />
+          </div>
+          <div>
+            <div className="text-xs text-muted mb-1">Servings</div>
+            <input type="number" min="1" step="1"
+              className="w-full bg-surface border border-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent text-center"
+              value={servings} onChange={e => setServings(e.target.value)} />
+          </div>
+        </div>
+
+        <div>
+          <div className="text-xs text-muted font-medium mb-2">Ingredients</div>
+          {ingredients.length > 0 && (
+            <div className="mb-2 flex flex-col gap-1.5">
+              {ingredients.map(ing => (
+                <div key={ing.id} className="flex items-center gap-2 bg-surface rounded-xl px-3 py-2">
+                  <div className="flex-1 text-xs text-white truncate">{ing.foodName}</div>
+                  <div className="flex items-center gap-1">
+                    <input type="number" min="1"
+                      className="w-16 bg-card border border-border rounded-lg px-2 py-1 text-xs text-white text-center focus:outline-none"
+                      value={ing.grams} onChange={e => updateGrams(ing.id, e.target.value)} />
+                    <span className="text-xs text-muted">g</span>
+                  </div>
+                  <button onClick={() => removeIngredient(ing.id)} className="text-muted hover:text-red-400 text-base leading-none ml-1">×</button>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="relative">
+            <input
+              className="w-full bg-surface border border-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent placeholder-muted"
+              placeholder="+ Add ingredient..." value={q}
+              onChange={e => { setQ(e.target.value); setShowSearch(true); }}
+              onFocus={() => setShowSearch(true)}
+              onBlur={() => setTimeout(() => setShowSearch(false), 150)} />
+            {showSearch && (
+              <div className="absolute z-10 w-full mt-1 bg-card border border-border rounded-xl overflow-hidden max-h-44 overflow-y-auto shadow-xl">
+                {filtered.map(f => (
+                  <button key={f.id || f.name} onMouseDown={() => addIngredient(f)}
+                    className="w-full text-left px-3 py-2 text-sm text-white hover:bg-surface transition-colors border-b border-border last:border-0">
+                    <div className="truncate">{f.name}</div>
+                    <div className="text-xs text-muted">{f.cal} cal · P{f.p}g · C{f.c}g · F{f.f}g /100g</div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {ingredients.length > 0 && (
+          <div className="bg-surface rounded-xl p-3 border border-border">
+            <div className="text-xs text-muted mb-2">Per serving ({svgs} serving{svgs > 1 ? "s" : ""} total)</div>
+            <div className="grid grid-cols-4 gap-2">
+              {[["Cal", perServing.cal, "#22c55e", ""], ["Pro", perServing.p, "#3b82f6", "g"], ["Carb", perServing.c, "#f59e0b", "g"], ["Fat", perServing.f, "#f97316", "g"]].map(([l, v, col, u]) => (
+                <div key={l} className="text-center">
+                  <div className="text-sm font-bold" style={{color: col}}>{Math.round(v)}{u}</div>
+                  <div className="text-xs text-muted">{l}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <button onClick={handleSave} disabled={!valid}
+          className="w-full bg-accent hover:bg-accent-dim text-black font-semibold rounded-xl py-3 transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
+          Save Recipe
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+// ─── BARCODE SCANNER ──────────────────────────────────────────────────────────
+function BarcodeScanner({ onFound }) {
+  const readerRef = useRef(null);
+  const scannerRef = useRef(null);
+  const [status, setStatus] = useState("starting"); // starting | scanning | looking_up | found | not_found | camera_error | lib_error
+  const [lookupResult, setLookupResult] = useState(null);
+  const [lookupError, setLookupError] = useState("");
+  const [scanKey, setScanKey] = useState(0);
+
+  useEffect(() => {
+    if (!readerRef.current) return;
+    if (typeof Html5Qrcode === "undefined") { setStatus("lib_error"); return; }
+    const id = "barcode-reader-" + scanKey;
+    readerRef.current.id = id;
+    const scanner = new Html5Qrcode(id);
+    scannerRef.current = scanner;
+    setStatus("starting");
+    scanner.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 240, height: 120 } },
+      async (code) => {
+        await scanner.stop().catch(() => {});
+        setStatus("looking_up");
+        try {
+          const res = await fetch(`https://world.openfoodfacts.org/api/v0/product/${code}.json`);
+          const data = await res.json();
+          if (data.status === 1 && data.product?.product_name) {
+            const n = data.product.nutriments || {};
+            const srvG = Math.round(parseFloat(data.product.serving_quantity) || 100);
+            setLookupResult({
+              name: data.product.product_name,
+              cal:  Math.round(n["energy-kcal_100g"] || (n["energy_100g"] || 0) / 4.184),
+              p:    Math.round((n.proteins_100g || 0) * 10) / 10,
+              c:    Math.round((n.carbohydrates_100g || 0) * 10) / 10,
+              f:    Math.round((n.fat_100g || 0) * 10) / 10,
+              srv:  data.product.serving_size || "1 serving",
+              srvG,
+            });
+            setStatus("found");
+          } else {
+            setLookupError("Product not found in database."); setStatus("not_found");
+          }
+        } catch { setLookupError("Lookup failed — check your connection."); setStatus("not_found"); }
+      },
+      () => {}
+    ).then(() => setStatus("scanning")).catch(() => setStatus("camera_error"));
+    return () => { scannerRef.current?.stop().catch(() => {}); };
+  }, [scanKey]);
+
+  const rescan = () => { setLookupResult(null); setLookupError(""); setScanKey(k => k + 1); };
+
+  if (status === "lib_error") return <div className="p-6 text-center text-red-400 text-sm">Barcode library failed to load.</div>;
+  if (status === "camera_error") return (
+    <div className="p-6 text-center">
+      <div className="text-muted text-sm mb-3">Camera access denied or unavailable.</div>
+      <button onClick={rescan} className="text-accent text-sm font-medium">Try Again</button>
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-4 p-4">
+      {(status === "starting" || status === "scanning") && (
+        <>
+          <div ref={readerRef} className="rounded-xl overflow-hidden w-full" style={{minHeight:200}} />
+          <div className="text-center text-xs text-muted">{status === "starting" ? "Starting camera…" : "Aim at a barcode"}</div>
+        </>
+      )}
+      {status === "looking_up" && <div className="text-center py-10 text-muted text-sm">Looking up product…</div>}
+      {status === "not_found" && (
+        <div className="text-center py-6">
+          <div className="text-red-400 text-sm mb-3">{lookupError}</div>
+          <button onClick={rescan} className="text-accent text-sm font-medium">Scan Again</button>
+        </div>
+      )}
+      {status === "found" && lookupResult && (
+        <div className="bg-surface rounded-xl p-4 border border-border">
+          <div className="font-medium text-white mb-1">{lookupResult.name}</div>
+          <div className="text-xs text-muted mb-1">per 100g: {lookupResult.cal} cal · P {lookupResult.p}g · C {lookupResult.c}g · F {lookupResult.f}g</div>
+          <div className="text-xs text-muted mb-4">Serving: {lookupResult.srv} ({lookupResult.srvG}g)</div>
+          <button onClick={() => onFound(lookupResult)} className="w-full bg-accent hover:bg-accent-dim text-black font-semibold rounded-xl py-2.5 transition-colors mb-2">
+            Add to Log
+          </button>
+          <button onClick={rescan} className="w-full py-2 text-sm text-muted hover:text-white transition-colors">Scan Another</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ─── ADD FOOD MODAL ───────────────────────────────────────────────────────────
+function AddFoodModal({ onAdd, onClose, apiKey, customFoods = [], recipes = [], onAddCustomFood, onDeleteCustomFood, onAddRecipe }) {
+  const [tab, setTab] = useState("search");
+  const [q, setQ] = useState("");
+  const [selected, setSelected] = useState(null);
+  const [grams, setGrams] = useState(100);
+  const [meal, setMeal] = useState("lunch");
+  // Photo state
+  const [imgData, setImgData] = useState(null);
+  const [imgType, setImgType] = useState("image/jpeg");
+  const [context, setContext] = useState("");
+  const [analyzing, setAnalyzing] = useState(false);
+  const [aiResult, setAiResult] = useState(null);
+  const [aiError, setAiError] = useState("");
+  // Recipe selection state
+  const [selRecipe, setSelRecipe] = useState(null);
+  const [recipeServings, setRecipeServings] = useState(1);
+  // Sub-modal state
+  const [showCreateFood, setShowCreateFood] = useState(false);
+  const [showCreateRecipe, setShowCreateRecipe] = useState(false);
+  const fileRef = useRef();
+
+  const allFoods = useMemo(() => [...FOODS, ...customFoods], [customFoods]);
+
+  const filtered = useMemo(() => {
+    if (!q.trim()) return allFoods.slice(0, 25);
+    const lq = q.toLowerCase();
+    return allFoods.filter(f => f.name.toLowerCase().includes(lq)).slice(0, 40);
+  }, [q, allFoods]);
+
+  const selectFood = (food) => {
+    setSelected(food);
+    setGrams(food.srvG || 100);
+    setQ(food.name);
+  };
+
+  // Calculate macros for current gram amount (all DB values are per 100g)
+  const calc = (food, g) => ({
+    cal: round1(food.cal * g / 100),
+    p:   round1(food.p   * g / 100),
+    c:   round1(food.c   * g / 100),
+    f:   round1(food.f   * g / 100),
+  });
+
+  const handleAdd = () => {
+    if (!selected || grams <= 0) return;
+    const m = calc(selected, grams);
+    onAdd({ id: uid(), meal, name: selected.name, ...m, grams, srv: selected.srv });
+    onClose();
+  };
+
+  const handleImg = (file) => {
+    if (!file) return;
+    setImgType(file.type || "image/jpeg");
+    const reader = new FileReader();
+    reader.onload = e => {
+      setImgData(e.target.result.split(",")[1]);
+      setAiResult(null);
+      setAiError("");
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const analyzePhoto = async () => {
+    if (!imgData) return;
+    setAnalyzing(true);
+    setAiError("");
+    try {
+      const res = await fetch("/api/analyze-food", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ api_key: apiKey, image_data: imgData, image_type: imgType, context }),
+      });
+      const data = await res.json();
+      if (data.error) { setAiError(data.error); }
+      else { setAiResult(data); }
+    } catch (e) {
+      setAiError("Server not reachable. Make sure server.py is running.");
+    }
+    setAnalyzing(false);
+  };
+
+  const addAiFood = () => {
+    if (!aiResult) return;
+    onAdd({ id: uid(), meal, name: aiResult.name, cal: aiResult.calories, p: aiResult.protein, c: aiResult.carbs, f: aiResult.fat, grams: null, srv: aiResult.serving_size });
+    onClose();
+  };
+
+  const handleAddRecipe = () => {
+    if (!selRecipe) return;
+    onAdd({ id: uid(), meal, name: selRecipe.name, cal: round1(selRecipe.cal * recipeServings), p: round1(selRecipe.p * recipeServings), c: round1(selRecipe.c * recipeServings), f: round1(selRecipe.f * recipeServings), grams: null, srv: `${recipeServings} serving${recipeServings !== 1 ? "s" : ""}` });
+    onClose();
+  };
+
+  const MacroBox = ({ label, value, color, unit = "" }) => (
+    <div className="bg-card rounded-lg p-2 text-center">
+      <div className="text-sm font-bold" style={{color}}>{Math.round(value)}{unit}</div>
+      <div className="text-xs text-muted">{label}</div>
+    </div>
+  );
+
+  return (
+    <Modal title="Add Food" onClose={onClose}>
+      {/* Meal selector */}
+      <div className="px-5 py-3 flex gap-2 flex-wrap border-b border-border">
+        {["breakfast","lunch","dinner","snacks"].map(m => (
+          <button key={m} onClick={() => setMeal(m)}
+            className={`capitalize text-xs px-3 py-1.5 rounded-full transition-colors ${meal === m ? "bg-accent text-black font-semibold" : "bg-surface text-muted hover:text-white"}`}>
+            {m}
+          </button>
+        ))}
+      </div>
+      {/* Tabs */}
+      <div className="flex border-b border-border">
+        {[["search","🔍 Search"],["photo","📸 Photo"],["barcode","🔲 Barcode"],["recipes","📖 Recipes"]].map(([t, label]) => (
+          <button key={t} onClick={() => setTab(t)}
+            className={`flex-1 py-2.5 text-xs font-medium transition-colors ${tab === t ? "text-accent border-b-2 border-accent" : "text-muted hover:text-white"}`}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "search" && (
+        <div className="p-4 flex flex-col gap-3">
+          <input
+            autoFocus
+            className="w-full bg-surface border border-border rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-accent text-white placeholder-muted"
+            placeholder="Search 150+ foods..."
+            value={q}
+            onChange={e => { setQ(e.target.value); setSelected(null); }}
+          />
+          {!selected && (
+            <div className="rounded-xl border border-border overflow-hidden max-h-56 overflow-y-auto">
+              {filtered.map(f => {
+                const s100 = calc(f, 100);
+                return (
+                  <div key={f.id} className="flex items-center px-4 py-2.5 border-b border-border last:border-0 hover:bg-surface transition-colors">
+                    <div className="flex-1 min-w-0 cursor-pointer" onClick={() => selectFood(f)}>
+                      <div className="text-sm text-white truncate">
+                        {f.name}
+                        {f.isCustom && <span className="ml-1.5 text-xs text-accent/60 font-normal">custom</span>}
+                      </div>
+                      <div className="text-xs text-muted">per 100g: {s100.cal} cal · P {s100.p}g · C {s100.c}g · F {s100.f}g</div>
+                      <div className="text-xs text-muted/60">Serving: {f.srv} ({f.srvG}g)</div>
+                    </div>
+                    {f.isCustom
+                      ? <button onClick={() => onDeleteCustomFood(f.id)} className="text-muted hover:text-red-400 transition-colors text-xl ml-3 flex-shrink-0 leading-none">×</button>
+                      : <span className="text-accent text-xl ml-3 flex-shrink-0 cursor-pointer" onClick={() => selectFood(f)}>+</span>
+                    }
+                  </div>
+                );
+              })}
+              <button onClick={() => setShowCreateFood(true)}
+                className="w-full px-4 py-2.5 text-left text-xs text-accent hover:bg-surface transition-colors border-t border-border">
+                + Create custom food
+              </button>
+            </div>
+          )}
+          {selected && (() => {
+            const m = calc(selected, grams);
+            return (
+              <div className="bg-surface rounded-xl p-4 border border-border">
+                <div className="flex items-center justify-between mb-3">
+                  <div className="font-medium text-white text-sm flex-1 pr-2">{selected.name}</div>
+                  <button onClick={() => setSelected(null)} className="text-muted hover:text-white text-sm">Change</button>
+                </div>
+
+                {/* Gram input */}
+                <div className="mb-3">
+                  <div className="text-xs text-muted mb-1.5">Amount</div>
+                  <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-1 flex-1 bg-card rounded-xl border border-border px-3 py-2">
+                      <input
+                        type="number"
+                        min="1"
+                        step="1"
+                        className="flex-1 bg-transparent text-white text-base font-semibold focus:outline-none w-16 text-center"
+                        value={grams}
+                        onChange={e => setGrams(Math.max(1, parseInt(e.target.value) || 1))}
+                      />
+                      <span className="text-muted text-sm">g</span>
+                    </div>
+                    <button
+                      onClick={() => setGrams(selected.srvG || 100)}
+                      className="text-xs px-3 py-2 bg-card border border-border rounded-xl text-muted hover:text-white hover:border-accent transition-colors whitespace-nowrap"
+                    >
+                      {selected.srv}<br/><span className="text-accent">{selected.srvG}g</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Macro boxes */}
+                <div className="grid grid-cols-4 gap-2 mb-3">
+                  <MacroBox label="Cal"     value={m.cal} color="#22c55e" />
+                  <MacroBox label="Protein" value={m.p}   color="#3b82f6" unit="g" />
+                  <MacroBox label="Carbs"   value={m.c}   color="#f59e0b" unit="g" />
+                  <MacroBox label="Fat"     value={m.f}   color="#f97316" unit="g" />
+                </div>
+                <div className="text-xs text-muted mb-3">Per 100g: {selected.cal} cal · P {selected.p}g · C {selected.c}g · F {selected.f}g</div>
+
+                <button onClick={handleAdd} className="w-full bg-accent hover:bg-accent-dim text-black font-semibold rounded-xl py-3 transition-colors">
+                  Add {grams}g to {meal.charAt(0).toUpperCase() + meal.slice(1)}
+                </button>
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {tab === "photo" && (
+        <div className="p-4 flex flex-col gap-3">
+          {!imgData ? (
+            <div onClick={() => fileRef.current.click()}
+              className="w-full h-40 border-2 border-dashed border-border rounded-xl flex flex-col items-center justify-center gap-2 cursor-pointer hover:border-accent transition-colors">
+              <span className="text-4xl">📷</span>
+              <span className="text-sm text-muted">Tap to upload or take photo</span>
+              <input ref={fileRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={e => handleImg(e.target.files[0])} />
+            </div>
+          ) : (
+            <div className="relative">
+              <img src={`data:${imgType};base64,${imgData}`} className="w-full max-h-48 object-cover rounded-xl" />
+              <button onClick={() => { setImgData(null); setAiResult(null); setAiError(""); }}
+                className="absolute top-2 right-2 bg-black/60 text-white rounded-full w-7 h-7 flex items-center justify-center text-sm">✕</button>
+            </div>
+          )}
+
+          <input
+            className="w-full bg-surface border border-border rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-accent text-white placeholder-muted"
+            placeholder="Optional context (e.g. 'large bowl', 'chicken caesar salad')"
+            value={context}
+            onChange={e => setContext(e.target.value)}
+          />
+
+          {!apiKey && (
+            <div className="text-xs text-amber-400 bg-amber-400/10 rounded-xl px-3 py-2">
+              ⚠️ Add your Anthropic API key in Settings to use photo analysis.
+            </div>
+          )}
+
+          <button onClick={analyzePhoto} disabled={!imgData || analyzing || !apiKey}
+            className="w-full py-3 rounded-xl font-semibold text-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed bg-accent hover:bg-accent-dim text-black">
+            {analyzing ? "Analyzing…" : "Analyze with AI"}
+          </button>
+
+          {aiError && <div className="text-xs text-red-400 bg-red-400/10 rounded-xl px-3 py-2">{aiError}</div>}
+
+          {aiResult && (
+            <div className="bg-surface rounded-xl p-4 border border-border">
+              <div className="flex items-start justify-between mb-1">
+                <div className="font-medium text-white">{aiResult.name}</div>
+                <span className={`text-xs px-2 py-0.5 rounded-full flex-shrink-0 ml-2 ${aiResult.confidence === "high" ? "bg-green-900 text-green-400" : aiResult.confidence === "medium" ? "bg-yellow-900 text-yellow-400" : "bg-red-900 text-red-400"}`}>
+                  {aiResult.confidence}
+                </span>
+              </div>
+              <div className="text-xs text-muted mb-3">{aiResult.description} · {aiResult.serving_size}</div>
+              <div className="grid grid-cols-4 gap-2 mb-3">
+                <MacroBox label="Cal"     value={aiResult.calories} color="#22c55e" />
+                <MacroBox label="Protein" value={aiResult.protein}  color="#3b82f6" unit="g" />
+                <MacroBox label="Carbs"   value={aiResult.carbs}    color="#f59e0b" unit="g" />
+                <MacroBox label="Fat"     value={aiResult.fat}      color="#f97316" unit="g" />
+              </div>
+              {aiResult.notes && <div className="text-xs text-muted mb-3">💡 {aiResult.notes}</div>}
+              <button onClick={addAiFood} className="w-full bg-accent hover:bg-accent-dim text-black font-semibold rounded-xl py-2.5 text-sm transition-colors">
+                Add to {meal.charAt(0).toUpperCase() + meal.slice(1)}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === "barcode" && (
+        <BarcodeScanner onFound={(food) => {
+          const g = food.srvG;
+          onAdd({ id: uid(), meal, name: food.name,
+            cal: round1(food.cal * g / 100), p: round1(food.p * g / 100),
+            c: round1(food.c * g / 100), f: round1(food.f * g / 100),
+            grams: g, srv: food.srv });
+          onClose();
+        }} />
+      )}
+
+      {tab === "recipes" && (
+        <div className="p-4 flex flex-col gap-3">
+          {recipes.length === 0 ? (
+            <div className="text-center py-8">
+              <div className="text-muted text-sm mb-3">No recipes saved yet</div>
+              <button onClick={() => setShowCreateRecipe(true)} className="text-accent text-sm font-medium">+ Create your first recipe</button>
+            </div>
+          ) : selRecipe ? (
+            <div className="bg-surface rounded-xl p-4 border border-border">
+              <div className="flex items-center justify-between mb-3">
+                <div className="font-medium text-white text-sm">{selRecipe.name}</div>
+                <button onClick={() => setSelRecipe(null)} className="text-muted hover:text-white text-sm">Back</button>
+              </div>
+              <div className="mb-3">
+                <div className="text-xs text-muted mb-1.5">Servings</div>
+                <div className="flex items-center gap-3">
+                  <button onClick={() => setRecipeServings(s => Math.max(0.5, parseFloat((s - 0.5).toFixed(1))))}
+                    className="w-9 h-9 rounded-xl bg-card border border-border text-white text-lg flex items-center justify-center hover:border-accent transition-colors">−</button>
+                  <div className="flex-1 text-center font-semibold text-white text-lg">{recipeServings}</div>
+                  <button onClick={() => setRecipeServings(s => parseFloat((s + 0.5).toFixed(1)))}
+                    className="w-9 h-9 rounded-xl bg-card border border-border text-white text-lg flex items-center justify-center hover:border-accent transition-colors">+</button>
+                </div>
+              </div>
+              <div className="grid grid-cols-4 gap-2 mb-3">
+                <MacroBox label="Cal"     value={selRecipe.cal * recipeServings} color="#22c55e" />
+                <MacroBox label="Protein" value={selRecipe.p   * recipeServings} color="#3b82f6" unit="g" />
+                <MacroBox label="Carbs"   value={selRecipe.c   * recipeServings} color="#f59e0b" unit="g" />
+                <MacroBox label="Fat"     value={selRecipe.f   * recipeServings} color="#f97316" unit="g" />
+              </div>
+              <button onClick={handleAddRecipe} className="w-full bg-accent hover:bg-accent-dim text-black font-semibold rounded-xl py-3 transition-colors">
+                Add {recipeServings} serving{recipeServings !== 1 ? "s" : ""} to {meal.charAt(0).toUpperCase() + meal.slice(1)}
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="rounded-xl border border-border overflow-hidden">
+                {recipes.map(r => (
+                  <button key={r.id} onClick={() => { setSelRecipe(r); setRecipeServings(1); }}
+                    className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-surface transition-colors border-b border-border last:border-0">
+                    <div>
+                      <div className="text-sm text-white">{r.name}</div>
+                      <div className="text-xs text-muted">{Math.round(r.cal)} cal · P{Math.round(r.p)}g · C{Math.round(r.c)}g · F{Math.round(r.f)}g per serving</div>
+                      <div className="text-xs text-muted/60">{r.ingredients.length} ingredients · {r.servings} serving{r.servings !== 1 ? "s" : ""}</div>
+                    </div>
+                    <span className="text-accent text-xl ml-3 flex-shrink-0">+</span>
+                  </button>
+                ))}
+              </div>
+              <button onClick={() => setShowCreateRecipe(true)} className="text-center text-xs text-accent font-medium py-1">+ Create new recipe</button>
+            </>
+          )}
+        </div>
+      )}
+
+      {showCreateFood && (
+        <CreateCustomFoodModal
+          onSave={(food) => { onAddCustomFood(food); setShowCreateFood(false); }}
+          onClose={() => setShowCreateFood(false)} />
+      )}
+      {showCreateRecipe && (
+        <CreateRecipeModal
+          allFoods={allFoods}
+          onSave={(recipe) => { onAddRecipe(recipe); setShowCreateRecipe(false); }}
+          onClose={() => setShowCreateRecipe(false)} />
+      )}
+    </Modal>
+  );
+}
+
+// ─── ADD EXERCISE MODAL ───────────────────────────────────────────────────────
+function AddExerciseModal({ onAdd, onClose }) {
+  const [q, setQ] = useState("");
+  const muscles = [...new Set(EXERCISES.map(e => e.muscle))];
+  const [filterMuscle, setFilterMuscle] = useState("All");
+
+  const filtered = useMemo(() => {
+    return EXERCISES.filter(e => {
+      const matchQ = !q.trim() || e.name.toLowerCase().includes(q.toLowerCase());
+      const matchM = filterMuscle === "All" || e.muscle === filterMuscle;
+      return matchQ && matchM;
+    });
+  }, [q, filterMuscle]);
+
+  return (
+    <Modal title="Add Exercise" onClose={onClose}>
+      <div className="p-4 flex flex-col gap-3">
+        <input
+          autoFocus
+          className="w-full bg-surface border border-border rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-accent text-white placeholder-muted"
+          placeholder="Search exercises..."
+          value={q}
+          onChange={e => setQ(e.target.value)}
+        />
+        <div className="flex gap-2 flex-wrap">
+          {["All", ...muscles].map(m => (
+            <button key={m} onClick={() => setFilterMuscle(m)}
+              className={`text-xs px-3 py-1.5 rounded-full transition-colors ${filterMuscle === m ? "bg-accent text-black font-semibold" : "bg-surface text-muted hover:text-white"}`}>
+              {m}
+            </button>
+          ))}
+        </div>
+        <div className="rounded-xl border border-border overflow-hidden max-h-72 overflow-y-auto">
+          {filtered.map(e => (
+            <button key={e.name}
+              onClick={() => { onAdd({ id: uid(), name: e.name, muscle: e.muscle, type: e.type, sets: [] }); onClose(); }}
+              className="w-full flex items-center justify-between px-4 py-3 text-left hover:bg-surface transition-colors border-b border-border last:border-0">
+              <div>
+                <div className="text-sm text-white">{e.name}</div>
+                <div className="text-xs text-muted">{e.muscle} · {e.type}</div>
+              </div>
+              <span className="text-accent text-xl">+</span>
+            </button>
+          ))}
+          {filtered.length === 0 && (
+            <button
+              onClick={() => { onAdd({ id: uid(), name: q.trim(), muscle: "Other", type: "Custom", sets: [] }); onClose(); }}
+              className="w-full px-4 py-3 text-left hover:bg-surface transition-colors">
+              <div className="text-sm text-accent">+ Add custom: "{q.trim()}"</div>
+            </button>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// ─── CHART COMPONENT ──────────────────────────────────────────────────────────
+function LineChart({ labels, datasets, height = 180 }) {
+  const ref = useRef();
+  const chartRef = useRef();
+  useEffect(() => {
+    if (chartRef.current) chartRef.current.destroy();
+    if (!ref.current) return;
+    chartRef.current = new Chart(ref.current, {
+      type: "line",
+      data: { labels, datasets: datasets.map(d => ({ ...d, tension: 0.4, fill: false, pointRadius: 3, pointHoverRadius: 6 })) },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: "#9ca3af", boxWidth: 12, font: { size: 11 } } }, tooltip: { mode: "index", intersect: false } },
+        scales: {
+          x: { ticks: { color: "#6b7280", font: { size: 10 } }, grid: { color: "#1f1f1f" } },
+          y: { ticks: { color: "#6b7280", font: { size: 10 } }, grid: { color: "#1f1f1f" } },
+        },
+        interaction: { mode: "nearest", axis: "x", intersect: false },
+      },
+    });
+    return () => chartRef.current?.destroy();
+  }, [labels, datasets]);
+  return <canvas ref={ref} style={{ height }} />;
+}
+
+// ─── DASHBOARD ────────────────────────────────────────────────────────────────
+function Dashboard({ store, onAddFood }) {
+  const { goals, foodLog, workouts } = store;
+  const [date, setDate] = useState(today());
+  const isToday = date === today();
+
+  const dayFoods = foodLog.filter(f => f.date === date);
+  const totals = dayFoods.reduce((a, f) => ({ cal: a.cal + f.cal, p: a.p + f.p, c: a.c + f.c, f: a.f + f.f }), { cal: 0, p: 0, c: 0, f: 0 });
+  const remaining = goals.calories - totals.cal;
+
+  const dayWorkout = workouts.find(w => w.date === date);
+  const meals = ["breakfast", "lunch", "dinner", "snacks"];
+
+  return (
+    <div className="flex flex-col gap-4 pb-24 px-4 pt-4">
+      {/* Date nav */}
+      <div className="flex items-center justify-between">
+        <button onClick={() => setDate(d => addDays(d, -1))} className="text-muted hover:text-white px-2 py-1 transition-colors text-lg">‹</button>
+        <div className="text-center">
+          <div className="font-semibold text-white">{isToday ? "Today" : fmtDate(date)}</div>
+          {!isToday && <div className="text-xs text-muted">{date}</div>}
+        </div>
+        <button onClick={() => setDate(d => addDays(d, 1))} disabled={isToday} className="text-muted hover:text-white disabled:opacity-30 px-2 py-1 transition-colors text-lg">›</button>
+      </div>
+
+      {/* Calories card */}
+      <div className="bg-card rounded-2xl p-4 border border-border">
+        <div className="flex items-center justify-between mb-3">
+          <span className="text-sm text-muted font-medium">Calories</span>
+          <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${remaining >= 0 ? "text-accent bg-accent-muted" : "text-red-400 bg-red-900/30"}`}>
+            {remaining >= 0 ? `${Math.round(remaining)} left` : `${Math.abs(Math.round(remaining))} over`}
+          </span>
+        </div>
+        <div className="flex items-end gap-2 mb-2">
+          <span className="text-4xl font-bold text-white">{Math.round(totals.cal)}</span>
+          <span className="text-muted text-sm mb-1">/ {goals.calories} kcal</span>
+        </div>
+        <Bar current={totals.cal} max={goals.calories} height="h-2.5" />
+        <div className="grid grid-cols-3 gap-2 mt-3 text-center text-xs text-muted">
+          <div><span className="text-white font-medium">{Math.round(totals.cal)}</span><br/>Eaten</div>
+          <div><span className="text-white font-medium">{goals.calories}</span><br/>Goal</div>
+          <div><span className={`font-medium ${remaining >= 0 ? "text-accent" : "text-red-400"}`}>{Math.round(Math.abs(remaining))}</span><br/>{remaining >= 0 ? "Remaining" : "Over"}</div>
+        </div>
+      </div>
+
+      {/* Macros */}
+      <div className="bg-card rounded-2xl p-4 border border-border">
+        <div className="text-sm text-muted font-medium mb-4">Macros</div>
+        <div className="flex justify-around">
+          <MacroRing label="Protein" current={round1(totals.p)} max={goals.protein} color="#3b82f6" />
+          <MacroRing label="Carbs"   current={round1(totals.c)} max={goals.carbs}   color="#f59e0b" />
+          <MacroRing label="Fat"     current={round1(totals.f)} max={goals.fat}     color="#f97316" />
+        </div>
+      </div>
+
+      {/* Today's meals quick view */}
+      <div className="bg-card rounded-2xl p-4 border border-border">
+        <div className="flex items-center justify-between mb-3">
+          <span className="text-sm text-muted font-medium">Meals Today</span>
+          {isToday && <button onClick={() => onAddFood(date)} className="text-xs text-accent font-medium">+ Add</button>}
+        </div>
+        {dayFoods.length === 0 ? (
+          <div className="text-center py-4 text-muted text-sm">No foods logged yet</div>
+        ) : (
+          <div className="flex flex-col gap-2">
+            {meals.map(m => {
+              const mFoods = dayFoods.filter(f => f.meal === m);
+              if (mFoods.length === 0) return null;
+              const mCal = mFoods.reduce((a, f) => a + f.cal, 0);
+              return (
+                <div key={m} className="flex items-center justify-between py-1.5 border-b border-border last:border-0">
+                  <div>
+                    <div className="text-xs font-medium text-white capitalize">{m}</div>
+                    <div className="text-xs text-muted">{mFoods.slice(0,2).map(f=>f.name).join(", ")}{mFoods.length > 2 ? ` +${mFoods.length-2}` : ""}</div>
+                  </div>
+                  <div className="text-xs text-accent font-medium">{Math.round(mCal)} cal</div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Workout card */}
+      <div className="bg-card rounded-2xl p-4 border border-border">
+        <div className="text-sm text-muted font-medium mb-2">Workout</div>
+        {dayWorkout ? (
+          <div>
+            <div className="font-medium text-white mb-1">{dayWorkout.name || "Workout"}</div>
+            <div className="text-xs text-muted">{dayWorkout.exercises.length} exercise{dayWorkout.exercises.length !== 1 ? "s" : ""} · {dayWorkout.exercises.reduce((a,e) => a+e.sets.length, 0)} sets total</div>
+            {dayWorkout.exercises.slice(0, 3).map(ex => {
+              const best = ex.sets.reduce((a,s) => Math.max(a, s.weight || 0), 0);
+              return (
+                <div key={ex.id} className="text-xs text-muted mt-1">{ex.name} — {ex.sets.length} sets{best > 0 ? `, top ${best}${store.settings.unit}` : ""}</div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="text-sm text-muted">No workout logged</div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ─── QUICK ADD MODAL ──────────────────────────────────────────────────────────
+function QuickAddModal({ onAdd, onClose }) {
+  const [meal, setMeal] = useState("lunch");
+  const [cal, setCal] = useState("");
+  const [p, setP] = useState("");
+  const [c, setC] = useState("");
+  const [f, setF] = useState("");
+  const [name, setName] = useState("");
+
+  const handleAdd = () => {
+    const kcal = parseFloat(cal);
+    if (!kcal || kcal <= 0) return;
+    onAdd({ id: uid(), meal, name: name.trim() || "Quick Add", cal: kcal,
+      p: parseFloat(p) || 0, c: parseFloat(c) || 0, f: parseFloat(f) || 0,
+      grams: null, srv: "quick add" });
+    onClose();
+  };
+
+  return (
+    <Modal title="⚡ Quick Add" onClose={onClose}>
+      <div className="px-5 py-3 flex gap-2 flex-wrap border-b border-border">
+        {["breakfast","lunch","dinner","snacks"].map(m => (
+          <button key={m} onClick={() => setMeal(m)}
+            className={`capitalize text-xs px-3 py-1.5 rounded-full transition-colors ${meal === m ? "bg-accent text-black font-semibold" : "bg-surface text-muted hover:text-white"}`}>
+            {m}
+          </button>
+        ))}
+      </div>
+      <div className="p-4 flex flex-col gap-3">
+        <input
+          className="w-full bg-surface border border-border rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-accent text-white placeholder-muted"
+          placeholder="Name (optional — e.g. 'Burger')"
+          value={name} onChange={e => setName(e.target.value)}
+        />
+        {/* Big calorie input */}
+        <div className="bg-surface border-2 border-accent/40 rounded-2xl p-5 text-center">
+          <div className="text-xs text-muted uppercase tracking-wide mb-2">Calories</div>
+          <div className="flex items-center justify-center gap-2">
+            <input autoFocus type="number" min="0" inputMode="numeric"
+              className="bg-transparent text-accent text-5xl font-bold focus:outline-none w-36 text-center"
+              placeholder="0" value={cal} onChange={e => setCal(e.target.value)}
+              onKeyDown={e => e.key === "Enter" && handleAdd()}
+            />
+            <span className="text-muted text-sm self-end pb-2">kcal</span>
+          </div>
+        </div>
+        {/* Optional macros */}
+        <div className="text-xs text-muted text-center">Optional macros</div>
+        <div className="grid grid-cols-3 gap-2">
+          {[["Protein","g",p,setP,"#3b82f6"],["Carbs","g",c,setC,"#f59e0b"],["Fat","g",f,setF,"#f97316"]].map(([label,unit,val,setter,color]) => (
+            <div key={label} className="bg-surface border border-border rounded-xl p-3 text-center">
+              <div className="text-xs text-muted mb-1.5">{label}</div>
+              <div className="flex items-center justify-center gap-1">
+                <input type="number" min="0" inputMode="decimal"
+                  className="bg-transparent font-semibold focus:outline-none w-12 text-center text-base"
+                  style={{color}} placeholder="0" value={val} onChange={e => setter(e.target.value)}
+                />
+                <span className="text-muted text-xs">{unit}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+        <button onClick={handleAdd} disabled={!cal || parseFloat(cal) <= 0}
+          className="w-full bg-accent hover:bg-accent-dim text-black font-semibold rounded-xl py-3 transition-colors disabled:opacity-40 disabled:cursor-not-allowed text-sm">
+          Add to {meal.charAt(0).toUpperCase() + meal.slice(1)}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
+// ─── FOOD LOG PAGE ────────────────────────────────────────────────────────────
+function FoodPage({ store, dispatch }) {
+  const [date, setDate] = useState(today());
+  const [showAdd, setShowAdd] = useState(false);
+  const [showQuickAdd, setShowQuickAdd] = useState(false);
+  const isToday = date === today();
+
+  const dayFoods = store.foodLog.filter(f => f.date === date);
+  const totals = dayFoods.reduce((a, f) => ({ cal: a.cal + f.cal, p: a.p + f.p, c: a.c + f.c, f: a.f + f.f }), { cal: 0, p: 0, c: 0, f: 0 });
+  const meals = ["breakfast", "lunch", "dinner", "snacks"];
+
+  const addFood = (food) => dispatch({ type: "ADD_FOOD", food: { ...food, date } });
+  const delFood = (id) => dispatch({ type: "DEL_FOOD", id });
+  const addCustomFood = (food) => dispatch({ type: "ADD_CUSTOM_FOOD", food });
+  const deleteCustomFood = (id) => dispatch({ type: "DEL_CUSTOM_FOOD", id });
+  const addRecipe = (recipe) => dispatch({ type: "ADD_RECIPE", recipe });
+
+  return (
+    <div className="flex flex-col gap-4 pb-24 px-4 pt-4">
+      {/* Date nav */}
+      <div className="flex items-center justify-between">
+        <button onClick={() => setDate(d => addDays(d, -1))} className="text-muted hover:text-white px-2 py-1 text-lg">‹</button>
+        <div className="text-center">
+          <div className="font-semibold text-white">{isToday ? "Today" : fmtDate(date)}</div>
+          {!isToday && <div className="text-xs text-muted">{date}</div>}
+        </div>
+        <button onClick={() => setDate(d => addDays(d, 1))} disabled={isToday} className="text-muted hover:text-white disabled:opacity-30 px-2 py-1 text-lg">›</button>
+      </div>
+
+      {/* Daily summary bar */}
+      <div className="bg-card rounded-2xl p-3 border border-border">
+        <div className="grid grid-cols-4 gap-1 text-center">
+          {[["Cal",Math.round(totals.cal),store.goals.calories,"#22c55e"],["Pro",Math.round(totals.p),store.goals.protein,"#3b82f6"],["Carb",Math.round(totals.c),store.goals.carbs,"#f59e0b"],["Fat",Math.round(totals.f),store.goals.fat,"#f97316"]].map(([l,v,g,c]) => (
+            <div key={l} className="flex flex-col items-center gap-0.5">
+              <div className="text-sm font-bold" style={{color:c}}>{v}</div>
+              <div className="text-xs text-muted">/{g}</div>
+              <div className="w-full"><Bar current={v} max={g} color={c} height="h-1" /></div>
+              <div className="text-xs text-muted">{l}</div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Meals */}
+      {meals.map(meal => {
+        const mFoods = dayFoods.filter(f => f.meal === meal);
+        const mCal = mFoods.reduce((a,f) => a+f.cal, 0);
+        return (
+          <div key={meal} className="bg-card rounded-2xl border border-border overflow-hidden">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+              <div>
+                <span className="font-medium text-white capitalize">{meal}</span>
+                {mCal > 0 && <span className="text-xs text-muted ml-2">{Math.round(mCal)} cal</span>}
+              </div>
+              <button onClick={() => setShowAdd(true)} className="text-accent text-sm font-medium hover:text-white transition-colors">+ Add</button>
+            </div>
+            {mFoods.length === 0 ? (
+              <div className="px-4 py-3 text-sm text-muted">Nothing logged</div>
+            ) : (
+              mFoods.map(food => (
+                <div key={food.id} className="flex items-center justify-between px-4 py-2.5 border-b border-border last:border-0">
+                  <div className="flex-1 min-w-0">
+                    <div className="text-sm text-white truncate">{food.name}</div>
+                    <div className="text-xs text-muted">P:{Math.round(food.p)}g C:{Math.round(food.c)}g F:{Math.round(food.f)}g</div>
+                  </div>
+                  <div className="flex items-center gap-3 ml-3">
+                    <span className="text-sm font-medium text-accent">{Math.round(food.cal)}</span>
+                    <button onClick={() => delFood(food.id)} className="text-muted hover:text-red-400 transition-colors text-lg leading-none">×</button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        );
+      })}
+
+      {/* FABs */}
+      <button onClick={() => setShowQuickAdd(true)}
+        className="fixed bottom-24 right-20 h-12 px-4 bg-surface hover:bg-card text-white border border-border rounded-full text-sm font-medium flex items-center gap-1.5 shadow-lg transition-colors z-10">
+        ⚡ Quick
+      </button>
+      <button onClick={() => setShowAdd(true)}
+        className="fixed bottom-24 right-4 w-14 h-14 bg-accent hover:bg-accent-dim text-black rounded-full text-2xl flex items-center justify-center shadow-lg transition-colors z-10">
+        +
+      </button>
+
+      {showAdd && (
+        <AddFoodModal
+          onAdd={addFood}
+          onClose={() => setShowAdd(false)}
+          apiKey={store.settings.apiKey}
+          customFoods={store.customFoods || []}
+          recipes={store.recipes || []}
+          onAddCustomFood={addCustomFood}
+          onDeleteCustomFood={deleteCustomFood}
+          onAddRecipe={addRecipe}
+        />
+      )}
+      {showQuickAdd && <QuickAddModal onAdd={addFood} onClose={() => setShowQuickAdd(false)} />}
+    </div>
+  );
+}
+
+// ─── PROGRESSION LOGIC ────────────────────────────────────────────────────────
+// Returns { text, emoji, color } or null if no suggestion possible.
+function getProgressionSuggestion(prevSets, goalType, unit) {
+  if (!prevSets || prevSets.length === 0) return null;
+
+  const numSets    = prevSets.length;
+  const allDone    = prevSets.every(s => s.done);
+  const maxWeight  = Math.max(...prevSets.map(s => s.weight || 0));
+  const avgReps    = Math.round(prevSets.reduce((a, s) => a + (s.reps || 0), 0) / numSets);
+  const isBodywt   = maxWeight === 0;
+  const step       = unit === "kg" ? 2.5 : 5;
+
+  if (!allDone) return { emoji: "⏸", color: "#6b7280",
+    text: `Finish all ${numSets} sets before progressing` };
+
+  switch (goalType) {
+    case "strength":   // 1–5 reps, add weight every session
+      if (isBodywt)   return { emoji: "↑", color: "#f59e0b", text: `Add 1 rep → aim for ${avgReps + 1} reps` };
+      return           { emoji: "↑", color: "#f59e0b", text: `Add weight → try ${maxWeight + step}${unit} today` };
+
+    case "hypertrophy": // 8–12 reps, double progression
+      if (isBodywt) {
+        if (avgReps >= 15) return { emoji: "↑", color: "#f59e0b", text: `Add resistance or progress to harder variation` };
+        return               { emoji: "↑", color: "#22c55e", text: `Add reps → aim for ${Math.min(avgReps + 2, 15)} reps` };
+      }
+      if (avgReps >= 12)   return { emoji: "↑", color: "#f59e0b", text: `Add weight → try ${maxWeight + step}${unit} × 8 reps` };
+      return                 { emoji: "↑", color: "#22c55e", text: `Add reps → aim for ${Math.min(avgReps + 2, 12)} reps @ ${maxWeight}${unit}` };
+
+    case "endurance":  // 15–20+ reps, add reps first then weight
+      if (!isBodywt && avgReps >= 20) return { emoji: "↑", color: "#f59e0b", text: `Add weight → try ${maxWeight + step}${unit} × 15 reps` };
+      return { emoji: "↑", color: "#22c55e", text: `Add reps → aim for ${avgReps + 3} reps` };
+
+    default: return null;
+  }
+}
+
+// ─── TEMPLATE PICKER MODAL ────────────────────────────────────────────────────
+function TemplatePickerModal({ templates, onLoad, onDelete, onClose }) {
+  return (
+    <Modal title="Workout Templates" onClose={onClose}>
+      {templates.length === 0 ? (
+        <div className="p-8 text-center">
+          <div className="text-muted text-sm">No templates saved yet.</div>
+          <div className="text-xs text-muted mt-1">Tap 💾 during a workout to save it as a template.</div>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3 p-4">
+          {templates.map(t => (
+            <div key={t.id} className="bg-surface rounded-xl border border-border p-4">
+              <div className="flex items-start justify-between mb-2">
+                <div>
+                  <div className="font-medium text-white">{t.name}</div>
+                  <div className="text-xs text-muted mt-0.5">{t.exercises.length} exercise{t.exercises.length !== 1 ? "s" : ""}</div>
+                </div>
+                <button onClick={() => onDelete(t.id)} className="text-muted hover:text-red-400 transition-colors text-lg leading-none">×</button>
+              </div>
+              <div className="flex flex-wrap gap-1 mb-3">
+                {t.exercises.map((e, i) => (
+                  <span key={i} className="text-xs bg-card px-2 py-0.5 rounded-full text-muted border border-border">{e.name}</span>
+                ))}
+              </div>
+              <button onClick={() => onLoad(t)}
+                className="w-full bg-accent hover:bg-accent-dim text-black font-semibold rounded-xl py-2.5 text-sm transition-colors">
+                Load Template
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+// ─── WORKOUT PAGE ──────────────────────────────────────────────────────────────
+function WorkoutPage({ store, dispatch }) {
+  const [date, setDate] = useState(today());
+  const [showAddEx, setShowAddEx] = useState(false);
+  const [showTemplate, setShowTemplate] = useState(false);
+  const [savedMsg, setSavedMsg] = useState(false);
+  const isToday = date === today();
+
+  // ── Rest timer ──────────────────────────────────────────────────────────────
+  const [restSecs, setRestSecs] = useState(0);
+  const [restTotal, setRestTotal] = useState(90);
+  const [restActive, setRestActive] = useState(false);
+  const restRef = useRef(null);
+
+  const startRest = (muscle) => {
+    clearInterval(restRef.current);
+    const goal = (store.muscleGoals || {})[muscle] || "hypertrophy";
+    const dur = goal === "strength" ? 180 : goal === "endurance" ? 60 : 90;
+    setRestTotal(dur);
+    setRestSecs(dur);
+    setRestActive(true);
+  };
+
+  const stopRest = () => { clearInterval(restRef.current); setRestActive(false); setRestSecs(0); };
+
+  useEffect(() => {
+    if (restActive) {
+      restRef.current = setInterval(() => {
+        setRestSecs(s => {
+          if (s <= 1) {
+            clearInterval(restRef.current);
+            setRestActive(false);
+            try {
+              const ctx = new (window.AudioContext || window.webkitAudioContext)();
+              [0, 0.18, 0.36].forEach(t => {
+                const o = ctx.createOscillator(); o.connect(ctx.destination);
+                o.frequency.value = 880; o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.12);
+              });
+            } catch(e) {}
+            return 0;
+          }
+          return s - 1;
+        });
+      }, 1000);
+    }
+    return () => clearInterval(restRef.current);
+  }, [restActive]);
+
+  // ── Workout data ─────────────────────────────────────────────────────────────
+  const workout = store.workouts.find(w => w.date === date);
+
+  const getPrevSets = (exName) => {
+    const prev = store.workouts
+      .filter(w => w.date < date)
+      .sort((a,b) => b.date.localeCompare(a.date))
+      .map(w => w.exercises.find(e => e.name === exName))
+      .find(Boolean);
+    return prev?.sets || null;
+  };
+
+  const createWorkout = () => dispatch({ type: "CREATE_WORKOUT", date, name: "Workout" });
+  const addExercise = (ex) => dispatch({ type: "ADD_EXERCISE", date, exercise: ex });
+  const delExercise = (exId) => dispatch({ type: "DEL_EXERCISE", date, exId });
+  const addSet = (exId) => dispatch({ type: "ADD_SET", date, exId, set: { id: uid(), reps: 8, weight: 0, unit: store.settings.unit, done: false } });
+  const updateSet = (exId, setId, field, value) => dispatch({ type: "UPDATE_SET", date, exId, setId, field, value });
+  const delSet = (exId, setId) => dispatch({ type: "DEL_SET", date, exId, setId });
+  const updateWorkoutName = (name) => dispatch({ type: "UPDATE_WORKOUT_NAME", date, name });
+
+  const toggleSet = (exId, setId, muscle) => {
+    const ex = workout?.exercises.find(e => e.id === exId);
+    const set = ex?.sets.find(s => s.id === setId);
+    if (set && !set.done) startRest(muscle);
+    dispatch({ type: "TOGGLE_SET", date, exId, setId });
+  };
+
+  const saveTemplate = () => {
+    if (!workout || workout.exercises.length === 0) return;
+    dispatch({ type: "ADD_TEMPLATE", template: {
+      id: uid(), name: workout.name,
+      exercises: workout.exercises.map(ex => ({
+        name: ex.name, muscle: ex.muscle, type: ex.type,
+        defaultSets: ex.sets.length || 3,
+        defaultReps: ex.sets[0]?.reps || 8,
+        defaultWeight: ex.sets[0]?.weight || 0,
+      }))
+    }});
+    setSavedMsg(true);
+    setTimeout(() => setSavedMsg(false), 2000);
+  };
+
+  return (
+    <div className="flex flex-col gap-4 pb-24 px-4 pt-4">
+      {/* Date nav */}
+      <div className="flex items-center justify-between">
+        <button onClick={() => setDate(d => addDays(d, -1))} className="text-muted hover:text-white px-2 py-1 text-lg">‹</button>
+        <div className="text-center">
+          <div className="font-semibold text-white">{isToday ? "Today" : fmtDate(date)}</div>
+          {!isToday && <div className="text-xs text-muted">{date}</div>}
+        </div>
+        <button onClick={() => setDate(d => addDays(d, 1))} disabled={isToday} className="text-muted hover:text-white disabled:opacity-30 px-2 py-1 text-lg">›</button>
+      </div>
+
+      {!workout ? (
+        <div className="flex flex-col items-center gap-4 py-12">
+          <div className="text-4xl">🏋️</div>
+          <div className="text-muted text-center">No workout for this day</div>
+          {isToday && (
+            <div className="flex gap-3 flex-wrap justify-center">
+              <button onClick={createWorkout} className="bg-accent hover:bg-accent-dim text-black font-semibold rounded-xl px-6 py-3 transition-colors">
+                Start Workout
+              </button>
+              {(store.templates || []).length > 0 && (
+                <button onClick={() => setShowTemplate(true)}
+                  className="bg-surface hover:bg-card text-white border border-border font-semibold rounded-xl px-5 py-3 transition-colors text-sm">
+                  📋 From Template
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* Workout name + controls */}
+          <div className="bg-card rounded-2xl border border-border px-4 py-3 flex items-center gap-3">
+            <span className="text-lg">💪</span>
+            <input
+              className="flex-1 bg-transparent text-white font-semibold focus:outline-none placeholder-muted"
+              value={workout.name}
+              onChange={e => updateWorkoutName(e.target.value)}
+              placeholder="Workout name"
+            />
+            <div className="flex items-center gap-2">
+              <div className="text-xs text-muted">{workout.exercises.reduce((a,e) => a+e.sets.filter(s=>s.done).length, 0)}/{workout.exercises.reduce((a,e) => a+e.sets.length, 0)} sets</div>
+              <button onClick={() => setShowTemplate(true)} title="Load template"
+                className="text-xs px-2 py-1 rounded-lg bg-surface border border-border text-muted hover:text-white hover:border-accent transition-colors">📋</button>
+              <button onClick={saveTemplate} title="Save as template"
+                className="text-xs px-2 py-1 rounded-lg bg-surface border border-border text-muted hover:text-accent hover:border-accent transition-colors">
+                {savedMsg ? "✓" : "💾"}
+              </button>
+            </div>
+          </div>
+
+          {/* Exercises */}
+          {workout.exercises.map(ex => {
+            const prevSets = getPrevSets(ex.name);
+            const prevBest = prevSets ? Math.max(...prevSets.map(s => s.weight || 0)) : null;
+            const curBest = ex.sets.length > 0 ? Math.max(...ex.sets.map(s => s.weight || 0)) : null;
+            const isPR = curBest !== null && prevBest !== null && curBest > prevBest;
+            return (
+              <div key={ex.id} className="bg-card rounded-2xl border border-border overflow-hidden">
+                <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+                  <div>
+                    <div className="font-medium text-white flex items-center gap-2">
+                      {ex.name}
+                      {isPR && <span className="text-xs bg-yellow-500/20 text-yellow-400 px-1.5 py-0.5 rounded-full">🏆 PR</span>}
+                    </div>
+                    <div className="text-xs text-muted">{ex.muscle} · {ex.type}</div>
+                    {prevSets && (() => {
+                      const goalType   = (store.muscleGoals || {})[ex.muscle] || "hypertrophy";
+                      const suggestion = getProgressionSuggestion(prevSets, goalType, store.settings.unit);
+                      return (
+                        <>
+                          <div className="text-xs text-muted mt-0.5">
+                            Last: {prevSets.length}×{prevSets[0]?.reps}{prevBest > 0 ? ` @ ${prevBest}${store.settings.unit}` : ""}
+                          </div>
+                          {suggestion && (
+                            <div className="text-xs mt-0.5 font-medium flex items-center gap-1" style={{ color: suggestion.color }}>
+                              {suggestion.emoji} {suggestion.text}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </div>
+                  <button onClick={() => delExercise(ex.id)} className="text-muted hover:text-red-400 transition-colors">✕</button>
+                </div>
+                {/* Sets header */}
+                <div className="grid grid-cols-[2rem_1fr_1fr_2rem] gap-2 px-4 py-2 text-xs text-muted border-b border-border">
+                  <div></div>
+                  <div className="text-center">Weight ({store.settings.unit})</div>
+                  <div className="text-center">Reps</div>
+                  <div></div>
+                </div>
+                {/* Sets */}
+                {ex.sets.map((set, i) => (
+                  <div key={set.id} className={`grid grid-cols-[2rem_1fr_1fr_2rem] gap-2 px-4 py-2 items-center border-b border-border last:border-0 transition-colors ${set.done ? "bg-accent-muted/30" : ""}`}>
+                    <button onClick={() => toggleSet(ex.id, set.id, ex.muscle)}
+                      className={`w-7 h-7 rounded-full flex items-center justify-center text-xs transition-colors ${set.done ? "bg-accent text-black" : "bg-surface border border-border text-muted hover:border-accent"}`}>
+                      {set.done ? "✓" : i+1}
+                    </button>
+                    <input
+                      type="number" min="0" step="2.5"
+                      className="w-full bg-surface border border-border rounded-lg px-2 py-1.5 text-center text-sm text-white focus:outline-none focus:border-accent"
+                      value={set.weight || ""}
+                      onChange={e => updateSet(ex.id, set.id, "weight", parseFloat(e.target.value) || 0)}
+                      placeholder="0"
+                    />
+                    <input
+                      type="number" min="1" step="1"
+                      className="w-full bg-surface border border-border rounded-lg px-2 py-1.5 text-center text-sm text-white focus:outline-none focus:border-accent"
+                      value={set.reps}
+                      onChange={e => updateSet(ex.id, set.id, "reps", parseInt(e.target.value) || 1)}
+                    />
+                    <button onClick={() => delSet(ex.id, set.id)} className="text-muted hover:text-red-400 transition-colors text-sm">×</button>
+                  </div>
+                ))}
+                <button onClick={() => addSet(ex.id)}
+                  className="w-full py-2.5 text-sm text-accent hover:text-white hover:bg-surface transition-colors font-medium">
+                  + Add Set
+                </button>
+              </div>
+            );
+          })}
+
+          <button onClick={() => setShowAddEx(true)}
+            className="fixed bottom-24 right-4 w-14 h-14 bg-accent hover:bg-accent-dim text-black rounded-full text-2xl flex items-center justify-center shadow-lg transition-colors z-10">
+            +
+          </button>
+        </>
+      )}
+
+      {/* Rest Timer Bar */}
+      {restActive && (
+        <div className="fixed bottom-20 left-4 right-4 bg-card border border-accent/40 rounded-2xl px-4 py-3 flex items-center gap-3 z-20 shadow-xl">
+          <div className="text-xl">⏱️</div>
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between mb-1">
+              <div className="text-xs text-muted font-medium">Rest</div>
+              <div className="text-lg font-bold text-accent tabular-nums">
+                {Math.floor(restSecs/60)}:{String(restSecs%60).padStart(2,'0')}
+              </div>
+            </div>
+            <div className="w-full bg-surface rounded-full h-1.5">
+              <div className="bg-accent h-1.5 rounded-full transition-all duration-1000"
+                style={{ width: `${(restSecs / restTotal) * 100}%` }} />
+            </div>
+          </div>
+          <button onClick={stopRest} className="text-muted hover:text-white transition-colors text-lg ml-2">✕</button>
+        </div>
+      )}
+
+      {showAddEx && <AddExerciseModal onAdd={addExercise} onClose={() => setShowAddEx(false)} />}
+      {showTemplate && (
+        <TemplatePickerModal
+          templates={store.templates || []}
+          onLoad={t => { dispatch({ type: "LOAD_TEMPLATE", template: t, date, unit: store.settings.unit }); setShowTemplate(false); }}
+          onDelete={id => dispatch({ type: "DEL_TEMPLATE", id })}
+          onClose={() => setShowTemplate(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+// ─── PROGRESS PAGE ─────────────────────────────────────────────────────────────
+function ProgressPage({ store }) {
+  const [tab, setTab] = useState("nutrition");
+  const [days, setDays] = useState(14);
+  const [selExercise, setSelExercise] = useState("");
+
+  // Build date range
+  const dateRange = useMemo(() => {
+    return Array.from({ length: days }, (_, i) => addDays(today(), -days + 1 + i));
+  }, [days]);
+
+  // Nutrition chart data
+  const nutriData = useMemo(() => {
+    return dateRange.map(d => {
+      const foods = store.foodLog.filter(f => f.date === d);
+      return {
+        cal: Math.round(foods.reduce((a,f)=>a+f.cal,0)),
+        p: Math.round(foods.reduce((a,f)=>a+f.p,0)),
+        c: Math.round(foods.reduce((a,f)=>a+f.c,0)),
+        f: Math.round(foods.reduce((a,f)=>a+f.f,0)),
+      };
+    });
+  }, [store.foodLog, days]);
+
+  // All unique exercised names
+  const exerciseNames = useMemo(() => {
+    const names = new Set();
+    store.workouts.forEach(w => w.exercises.forEach(e => names.add(e.name)));
+    return [...names].sort();
+  }, [store.workouts]);
+
+  // Exercise progress data
+  const exData = useMemo(() => {
+    if (!selExercise) return null;
+    const pts = store.workouts
+      .filter(w => w.exercises.some(e => e.name === selExercise))
+      .sort((a,b) => a.date.localeCompare(b.date))
+      .map(w => {
+        const ex = w.exercises.find(e => e.name === selExercise);
+        const maxWeight = Math.max(...ex.sets.map(s => s.weight || 0));
+        const volume = ex.sets.reduce((a,s) => a + (s.weight||0)*s.reps, 0);
+        return { date: fmtDate(w.date), maxWeight, volume };
+      });
+    return pts;
+  }, [store.workouts, selExercise]);
+
+  const shortLabel = (d) => {
+    const dt = new Date(d + "T12:00:00");
+    return `${dt.getMonth()+1}/${dt.getDate()}`;
+  };
+
+  return (
+    <div className="flex flex-col gap-4 pb-24 px-4 pt-4">
+      <div className="flex border border-border rounded-xl overflow-hidden">
+        {["nutrition","strength"].map(t => (
+          <button key={t} onClick={() => setTab(t)}
+            className={`flex-1 py-2.5 text-sm font-medium capitalize transition-colors ${tab === t ? "bg-accent text-black" : "text-muted hover:text-white"}`}>
+            {t === "nutrition" ? "🥗 Nutrition" : "💪 Strength"}
+          </button>
+        ))}
+      </div>
+
+      {tab === "nutrition" && (
+        <>
+          <div className="flex gap-2 justify-end">
+            {[7,14,30].map(d => (
+              <button key={d} onClick={() => setDays(d)}
+                className={`text-xs px-3 py-1.5 rounded-full transition-colors ${days === d ? "bg-accent text-black font-semibold" : "bg-surface text-muted hover:text-white"}`}>
+                {d}d
+              </button>
+            ))}
+          </div>
+
+          <div className="bg-card rounded-2xl p-4 border border-border">
+            <div className="text-sm text-muted font-medium mb-3">Calories ({days}d)</div>
+            <LineChart
+              labels={dateRange.map(shortLabel)}
+              datasets={[
+                { label: "Calories", data: nutriData.map(d=>d.cal), borderColor: "#22c55e", backgroundColor: "#22c55e20" },
+                { label: "Goal", data: dateRange.map(() => store.goals.calories), borderColor: "#2a2a2a", borderDash: [5,5], pointRadius: 0 },
+              ]}
+              height={160}
+            />
+          </div>
+
+          <div className="bg-card rounded-2xl p-4 border border-border">
+            <div className="text-sm text-muted font-medium mb-3">Macros ({days}d)</div>
+            <LineChart
+              labels={dateRange.map(shortLabel)}
+              datasets={[
+                { label: "Protein (g)", data: nutriData.map(d=>d.p), borderColor: "#3b82f6" },
+                { label: "Carbs (g)",   data: nutriData.map(d=>d.c), borderColor: "#f59e0b" },
+                { label: "Fat (g)",     data: nutriData.map(d=>d.f), borderColor: "#f97316" },
+              ]}
+              height={160}
+            />
+          </div>
+
+          {/* Summary stats */}
+          <div className="bg-card rounded-2xl p-4 border border-border">
+            <div className="text-sm text-muted font-medium mb-3">Averages (logged days)</div>
+            {(() => {
+              const logged = nutriData.filter(d => d.cal > 0);
+              if (logged.length === 0) return <div className="text-muted text-sm">No data yet</div>;
+              const avg = (arr) => Math.round(arr.reduce((a,v)=>a+v,0)/arr.length);
+              return (
+                <div className="grid grid-cols-2 gap-3">
+                  {[["Avg Calories",avg(logged.map(d=>d.cal)),"kcal","#22c55e"],["Avg Protein",avg(logged.map(d=>d.p)),"g","#3b82f6"],["Avg Carbs",avg(logged.map(d=>d.c)),"g","#f59e0b"],["Avg Fat",avg(logged.map(d=>d.f)),"g","#f97316"]].map(([l,v,u,c]) => (
+                    <div key={l} className="bg-surface rounded-xl p-3 text-center">
+                      <div className="font-bold text-lg" style={{color:c}}>{v}<span className="text-xs font-normal text-muted ml-0.5">{u}</span></div>
+                      <div className="text-xs text-muted">{l}</div>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
+          </div>
+        </>
+      )}
+
+      {tab === "strength" && (
+        <>
+          <div className="bg-card rounded-2xl border border-border overflow-hidden">
+            <div className="px-4 py-3 border-b border-border">
+              <div className="text-sm text-muted font-medium mb-2">Select Exercise</div>
+              <select
+                className="w-full bg-surface border border-border rounded-xl px-3 py-2.5 text-sm text-white focus:outline-none focus:border-accent"
+                value={selExercise}
+                onChange={e => setSelExercise(e.target.value)}
+              >
+                <option value="">— choose an exercise —</option>
+                {exerciseNames.map(n => <option key={n} value={n}>{n}</option>)}
+              </select>
+            </div>
+          </div>
+
+          {selExercise && exData && exData.length > 0 ? (
+            <>
+              <div className="bg-card rounded-2xl p-4 border border-border">
+                <div className="text-sm text-muted font-medium mb-3">Max Weight — {selExercise}</div>
+                <LineChart
+                  labels={exData.map(d=>d.date)}
+                  datasets={[{ label: `Max Weight (${store.settings.unit})`, data: exData.map(d=>d.maxWeight), borderColor: "#22c55e", backgroundColor: "#22c55e20" }]}
+                  height={160}
+                />
+              </div>
+              <div className="bg-card rounded-2xl p-4 border border-border">
+                <div className="text-sm text-muted font-medium mb-3">Total Volume — {selExercise}</div>
+                <LineChart
+                  labels={exData.map(d=>d.date)}
+                  datasets={[{ label: `Volume (${store.settings.unit})`, data: exData.map(d=>d.volume), borderColor: "#8b5cf6", backgroundColor: "#8b5cf620" }]}
+                  height={160}
+                />
+              </div>
+              {/* Progress summary */}
+              {exData.length >= 2 && (() => {
+                const first = exData[0].maxWeight, last = exData[exData.length-1].maxWeight;
+                const delta = last - first;
+                const pctChange = first > 0 ? Math.round(delta/first*100) : 0;
+                return (
+                  <div className="bg-card rounded-2xl p-4 border border-border">
+                    <div className="text-sm text-muted font-medium mb-3">Progress Summary</div>
+                    <div className="grid grid-cols-3 gap-3 text-center">
+                      <div className="bg-surface rounded-xl p-3">
+                        <div className="font-bold text-white">{first}{store.settings.unit}</div>
+                        <div className="text-xs text-muted">Starting</div>
+                      </div>
+                      <div className="bg-surface rounded-xl p-3">
+                        <div className="font-bold text-white">{last}{store.settings.unit}</div>
+                        <div className="text-xs text-muted">Current</div>
+                      </div>
+                      <div className="bg-surface rounded-xl p-3">
+                        <div className={`font-bold ${delta >= 0 ? "text-accent" : "text-red-400"}`}>{delta >= 0 ? "+" : ""}{delta}{store.settings.unit}</div>
+                        <div className="text-xs text-muted">{pctChange >= 0 ? "+" : ""}{pctChange}%</div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+            </>
+          ) : selExercise ? (
+            <div className="text-center py-12 text-muted">No data for {selExercise} yet</div>
+          ) : (
+            <div className="text-center py-12 text-muted">Select an exercise to see progress</div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+// ─── SETTINGS PAGE ─────────────────────────────────────────────────────────────
+const MUSCLE_GROUPS = ["Chest","Back","Shoulders","Legs","Biceps","Triceps","Glutes","Core","Cardio"];
+const GOAL_LABELS   = { strength: "Strength", hypertrophy: "Hypertrophy", endurance: "Endurance" };
+const GOAL_DESC     = {
+  strength:    "Heavy weight, low reps (1–5). Add weight every session.",
+  hypertrophy: "Moderate weight, 8–12 reps. Add reps then weight (double progression).",
+  endurance:   "Light weight, 15–20+ reps. Add reps then weight.",
+};
+
+function SettingsPage({ store, dispatch }) {
+  const [goals, setGoals]             = useState({ ...store.goals });
+  const [apiKey, setApiKey]           = useState(store.settings.apiKey);
+  const [unit, setUnit]               = useState(store.settings.unit);
+  const [muscleGoals, setMuscleGoals] = useState({ ...(store.muscleGoals || {}) });
+  const [showKey, setShowKey]         = useState(false);
+  const [saved, setSaved]             = useState(false);
+
+  const setMuscle = (muscle, goal) => setMuscleGoals(prev => ({ ...prev, [muscle]: goal }));
+
+  const save = () => {
+    dispatch({ type: "UPDATE_GOALS",        goals });
+    dispatch({ type: "UPDATE_SETTINGS",     settings: { apiKey, unit } });
+    dispatch({ type: "UPDATE_MUSCLE_GOALS", goals: muscleGoals });
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000);
+  };
+
+  const clearData = () => {
+    if (confirm("Delete ALL data? This cannot be undone.")) {
+      dispatch({ type: "CLEAR_ALL" });
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-4 pb-24 px-4 pt-4">
+      {/* Goals */}
+      <div className="bg-card rounded-2xl border border-border overflow-hidden">
+        <div className="px-4 py-3 border-b border-border">
+          <div className="font-medium text-white">Daily Goals</div>
+        </div>
+        <div className="p-4 flex flex-col gap-4">
+          {[["Calories","calories","kcal",500,5000,50],["Protein","protein","g",50,300,5],["Carbs","carbs","g",50,500,10],["Fat","fat","g",20,200,5]].map(([label, key, unit_, min, max, step]) => (
+            <div key={key}>
+              <div className="flex justify-between text-sm mb-2">
+                <span className="text-muted">{label}</span>
+                <span className="text-white font-medium">{goals[key]} {unit_}</span>
+              </div>
+              <input type="range" min={min} max={max} step={step} value={goals[key]}
+                onChange={e => setGoals(g => ({ ...g, [key]: parseInt(e.target.value) }))}
+                className="w-full" />
+              <div className="flex justify-between text-xs text-muted mt-1">
+                <span>{min}</span><span>{max}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Training Goals by Muscle */}
+      <div className="bg-card rounded-2xl border border-border overflow-hidden">
+        <div className="px-4 py-3 border-b border-border">
+          <div className="font-medium text-white">Training Goals</div>
+          <div className="text-xs text-muted mt-0.5">Controls progressive overload suggestions per muscle group</div>
+        </div>
+        <div className="p-4 flex flex-col gap-3">
+          {MUSCLE_GROUPS.map(muscle => {
+            const goal = muscleGoals[muscle] || "hypertrophy";
+            return (
+              <div key={muscle}>
+                <div className="flex items-center gap-2 mb-1.5">
+                  <span className="text-sm text-white w-24 flex-shrink-0">{muscle}</span>
+                  <div className="flex flex-1 gap-1">
+                    {Object.keys(GOAL_LABELS).map(g => (
+                      <button key={g} onClick={() => setMuscle(muscle, g)}
+                        className={`flex-1 py-1.5 text-xs rounded-lg font-medium transition-colors
+                          ${goal === g
+                            ? g === "strength"   ? "bg-yellow-500/20 text-yellow-400 ring-1 ring-yellow-500/50"
+                            : g === "endurance"  ? "bg-blue-500/20 text-blue-400 ring-1 ring-blue-500/50"
+                            :                      "bg-accent/20 text-accent ring-1 ring-accent/50"
+                            : "bg-surface text-muted hover:text-white"}`}>
+                        {g === "hypertrophy" ? "Hyper" : GOAL_LABELS[g]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {muscleGoals[muscle] && (
+                  <div className="text-xs text-muted pl-24 leading-relaxed">{GOAL_DESC[goal]}</div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Units */}
+      <div className="bg-card rounded-2xl border border-border overflow-hidden">
+        <div className="px-4 py-3 border-b border-border">
+          <div className="font-medium text-white">Weight Unit</div>
+        </div>
+        <div className="p-4 flex gap-3">
+          {["lbs","kg"].map(u => (
+            <button key={u} onClick={() => setUnit(u)}
+              className={`flex-1 py-2.5 rounded-xl text-sm font-medium transition-colors ${unit === u ? "bg-accent text-black" : "bg-surface border border-border text-muted hover:text-white"}`}>
+              {u}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* API Key */}
+      <div className="bg-card rounded-2xl border border-border overflow-hidden">
+        <div className="px-4 py-3 border-b border-border">
+          <div className="font-medium text-white">Anthropic API Key</div>
+          <div className="text-xs text-muted mt-0.5">Required for food photo analysis</div>
+        </div>
+        <div className="p-4 flex flex-col gap-2">
+          <div className="flex gap-2">
+            <input
+              type={showKey ? "text" : "password"}
+              className="flex-1 bg-surface border border-border rounded-xl px-4 py-2.5 text-sm text-white focus:outline-none focus:border-accent placeholder-muted font-mono"
+              value={apiKey}
+              onChange={e => setApiKey(e.target.value)}
+              placeholder="sk-ant-..."
+            />
+            <button onClick={() => setShowKey(v=>!v)}
+              className="px-3 py-2.5 bg-surface border border-border rounded-xl text-muted hover:text-white transition-colors text-sm">
+              {showKey ? "Hide" : "Show"}
+            </button>
+          </div>
+          <div className="text-xs text-muted">Your key is stored locally and only sent to your local server.</div>
+        </div>
+      </div>
+
+      {/* Save */}
+      <button onClick={save}
+        className={`w-full py-3.5 rounded-xl font-semibold text-sm transition-colors ${saved ? "bg-green-800 text-green-300" : "bg-accent hover:bg-accent-dim text-black"}`}>
+        {saved ? "✓ Saved!" : "Save Settings"}
+      </button>
+
+      {/* Danger zone */}
+      <div className="bg-card rounded-2xl border border-red-900/50 overflow-hidden">
+        <div className="px-4 py-3 border-b border-red-900/50">
+          <div className="font-medium text-red-400">Danger Zone</div>
+        </div>
+        <div className="p-4">
+          <button onClick={clearData}
+            className="w-full py-2.5 rounded-xl text-sm font-medium bg-red-900/30 text-red-400 hover:bg-red-900/50 transition-colors border border-red-900/50">
+            Clear All Data
+          </button>
+        </div>
+      </div>
+
+      <div className="text-center text-xs text-muted py-2">FitTrack · Data stored locally in your browser</div>
+    </div>
+  );
+}
+
+// ─── NAVIGATION ────────────────────────────────────────────────────────────────
+const NAV_ITEMS = [
+  { id: "dashboard", label: "Home",    icon: "⊞" },
+  { id: "food",      label: "Food",    icon: "🥗" },
+  { id: "workout",   label: "Workout", icon: "💪" },
+  { id: "progress",  label: "Progress",icon: "📈" },
+  { id: "settings",  label: "Settings",icon: "⚙️" },
+];
+
+function Navigation({ page, setPage }) {
+  return (
+    <nav className="fixed bottom-0 left-0 right-0 bg-surface border-t border-border z-20 bottom-safe">
+      <div className="flex">
+        {NAV_ITEMS.map(item => (
+          <button key={item.id} onClick={() => setPage(item.id)}
+            className={`flex-1 flex flex-col items-center gap-0.5 py-2.5 transition-colors ${page === item.id ? "text-accent" : "text-muted hover:text-white"}`}>
+            <span className="text-xl leading-none">{item.icon}</span>
+            <span className="text-xs font-medium">{item.label}</span>
+          </button>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
+// ─── REDUCER ──────────────────────────────────────────────────────────────────
+function reducer(state, action) {
+  let next;
+  switch (action.type) {
+    case "ADD_FOOD":
+      next = { ...state, foodLog: [...state.foodLog, action.food] };
+      break;
+    case "DEL_FOOD":
+      next = { ...state, foodLog: state.foodLog.filter(f => f.id !== action.id) };
+      break;
+    case "ADD_CUSTOM_FOOD":
+      next = { ...state, customFoods: [...(state.customFoods || []), action.food] };
+      break;
+    case "DEL_CUSTOM_FOOD":
+      next = { ...state, customFoods: (state.customFoods || []).filter(f => f.id !== action.id) };
+      break;
+    case "ADD_RECIPE":
+      next = { ...state, recipes: [...(state.recipes || []), action.recipe] };
+      break;
+    case "DEL_RECIPE":
+      next = { ...state, recipes: (state.recipes || []).filter(r => r.id !== action.id) };
+      break;
+    case "ADD_TEMPLATE":
+      next = { ...state, templates: [...(state.templates || []), action.template] };
+      break;
+    case "DEL_TEMPLATE":
+      next = { ...state, templates: (state.templates || []).filter(t => t.id !== action.id) };
+      break;
+    case "LOAD_TEMPLATE": {
+      const exs = action.template.exercises.map(ex => ({
+        id: uid(), name: ex.name, muscle: ex.muscle, type: ex.type,
+        sets: Array.from({ length: ex.defaultSets }, () => ({
+          id: uid(), reps: ex.defaultReps, weight: ex.defaultWeight, unit: action.unit, done: false
+        }))
+      }));
+      let wkts = state.workouts;
+      if (!wkts.find(w => w.date === action.date)) {
+        wkts = [...wkts, { id: uid(), date: action.date, name: action.template.name, exercises: exs }];
+      } else {
+        wkts = wkts.map(w => w.date === action.date ? { ...w, name: action.template.name, exercises: [...w.exercises, ...exs] } : w);
+      }
+      next = { ...state, workouts: wkts };
+      break;
+    }
+    case "CREATE_WORKOUT": {
+      const exists = state.workouts.find(w => w.date === action.date);
+      if (exists) return state;
+      next = { ...state, workouts: [...state.workouts, { id: uid(), date: action.date, name: action.name, exercises: [] }] };
+      break;
+    }
+    case "UPDATE_WORKOUT_NAME":
+      next = { ...state, workouts: state.workouts.map(w => w.date === action.date ? { ...w, name: action.name } : w) };
+      break;
+    case "ADD_EXERCISE":
+      next = { ...state, workouts: state.workouts.map(w => w.date === action.date ? { ...w, exercises: [...w.exercises, action.exercise] } : w) };
+      break;
+    case "DEL_EXERCISE":
+      next = { ...state, workouts: state.workouts.map(w => w.date === action.date ? { ...w, exercises: w.exercises.filter(e => e.id !== action.exId) } : w) };
+      break;
+    case "ADD_SET":
+      next = { ...state, workouts: state.workouts.map(w => w.date === action.date ? { ...w, exercises: w.exercises.map(e => e.id === action.exId ? { ...e, sets: [...e.sets, action.set] } : e) } : w) };
+      break;
+    case "UPDATE_SET":
+      next = { ...state, workouts: state.workouts.map(w => w.date === action.date ? { ...w, exercises: w.exercises.map(e => e.id === action.exId ? { ...e, sets: e.sets.map(s => s.id === action.setId ? { ...s, [action.field]: action.value } : s) } : e) } : w) };
+      break;
+    case "DEL_SET":
+      next = { ...state, workouts: state.workouts.map(w => w.date === action.date ? { ...w, exercises: w.exercises.map(e => e.id === action.exId ? { ...e, sets: e.sets.filter(s => s.id !== action.setId) } : e) } : w) };
+      break;
+    case "TOGGLE_SET":
+      next = { ...state, workouts: state.workouts.map(w => w.date === action.date ? { ...w, exercises: w.exercises.map(e => e.id === action.exId ? { ...e, sets: e.sets.map(s => s.id === action.setId ? { ...s, done: !s.done } : s) } : e) } : w) };
+      break;
+    case "UPDATE_GOALS":
+      next = { ...state, goals: action.goals };
+      break;
+    case "UPDATE_SETTINGS":
+      next = { ...state, settings: { ...state.settings, ...action.settings } };
+      break;
+    case "UPDATE_MUSCLE_GOALS":
+      next = { ...state, muscleGoals: { ...(state.muscleGoals || {}), ...action.goals } };
+      break;
+    case "CLEAR_ALL":
+      next = { ...DEFAULTS };
+      break;
+    default:
+      return state;
+  }
+  saveStore(next);
+  return next;
+}
+
+// ─── APP ──────────────────────────────────────────────────────────────────────
+function App() {
+  const [page, setPage] = useState("dashboard");
+  const [addFoodDate, setAddFoodDate] = useState(null);
+  const [store, dispatch] = React.useReducer(reducer, null, loadStore);
+
+  // Shortcut: open food add from dashboard
+  const handleAddFood = (date) => {
+    setAddFoodDate(date);
+    setPage("food");
+  };
+
+  const pageTitle = { dashboard: "FitTrack", food: "Food Log", workout: "Workout", progress: "Progress", settings: "Settings" };
+
+  return (
+    <div className="min-h-screen bg-bg text-white max-w-lg mx-auto relative">
+      {/* Header */}
+      <header className="sticky top-0 z-10 bg-bg/90 backdrop-blur border-b border-border px-4 py-3.5 flex items-center justify-between">
+        <h1 className="font-bold text-white text-lg">{pageTitle[page]}</h1>
+        {page === "dashboard" && (
+          <div className="text-xs text-muted">{new Date().toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</div>
+        )}
+      </header>
+
+      {/* Pages */}
+      <main>
+        {page === "dashboard" && <Dashboard store={store} onAddFood={handleAddFood} />}
+        {page === "food"      && <FoodPage store={store} dispatch={dispatch} />}
+        {page === "workout"   && <WorkoutPage store={store} dispatch={dispatch} />}
+        {page === "progress"  && <ProgressPage store={store} />}
+        {page === "settings"  && <SettingsPage store={store} dispatch={dispatch} />}
+      </main>
+
+      <Navigation page={page} setPage={setPage} />
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
